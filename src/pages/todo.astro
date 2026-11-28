@@ -1,0 +1,16 @@
+---
+import Layout from "@/components/layout/Layout.astro";
+import FocusFlowWeb from "@/components/focus-flow/FocusFlowWeb";
+
+export const prerender = true;
+---
+
+<Layout
+  title="待办"
+  description="离线优先的待办与番茄钟工作台"
+  pageType="page"
+  contentLayout="custom"
+  hideFooter={true}
+>
+  <FocusFlowWeb client:load />
+</Layout>

@@ -1,0 +1,15 @@
+---
+import Layout from "@/components/layout/Layout.astro";
+import PhotoGallery from "@/components/PhotoGallery";
+
+export const prerender = true;
+---
+
+<Layout
+  title="相册"
+  description="旅行和生活照片合集"
+  pageType="directory"
+  skipSrTitle={true}
+>
+  <PhotoGallery client:idle />
+</Layout>
