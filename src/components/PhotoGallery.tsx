@@ -382,22 +382,24 @@ const PhotoGallery: React.FC = () => {
             </button>
           ) : null}
 
+          {/* 大图居中（给右侧面板留出空间） */}
           <div
-            className="relative mx-auto flex h-[92vh] w-full max-w-[1600px] flex-col items-center gap-4 lg:flex-row lg:items-stretch lg:gap-0"
+            className="relative mx-auto flex h-[92vh] w-full max-w-[1600px] items-center justify-center lg:pr-[380px]"
             onClick={(event) => event.stopPropagation()}
           >
-            {/* 左侧大图 */}
-            <div className="flex min-h-0 min-w-0 flex-1 items-center justify-center">
-              <img
-                key={selectedPhoto.key}
-                src={selectedPhoto.publicUrl}
-                alt={selectedPhoto.fileName}
-                className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
-              />
-            </div>
+            <img
+              key={selectedPhoto.key}
+              src={selectedPhoto.publicUrl}
+              alt={selectedPhoto.fileName}
+              className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
+            />
+          </div>
 
-            {/* 右侧信息面板 */}
-            <aside className="relative z-0 flex w-full shrink-0 flex-col overflow-y-auto bg-white p-7 text-neutral-900 lg:h-auto lg:w-[380px] lg:rounded-none lg:rounded-l-xl dark:bg-neutral-900 dark:text-neutral-100">
+          {/* 右侧信息面板：固定贴屏幕右缘，与图片解耦 */}
+          <aside
+            className="absolute right-0 top-0 z-20 flex h-full w-full flex-col overflow-y-auto bg-white p-7 text-neutral-900 lg:w-[380px] dark:bg-neutral-900 dark:text-neutral-100"
+            onClick={(event) => event.stopPropagation()}
+          >
               <h2 className="text-lg font-semibold leading-snug">{displayTitle(selectedPhoto)}</h2>
 
               {selectedPhoto.meta ? (
@@ -451,8 +453,7 @@ const PhotoGallery: React.FC = () => {
                   暂无 EXIF 信息（这张照片上传时未解析到参数）
                 </p>
               )}
-            </aside>
-          </div>
+          </aside>
         </div>
       ) : null}
     </div>
