@@ -383,7 +383,7 @@ const PhotoGallery: React.FC = () => {
           ) : null}
 
           <div
-            className="relative ml-auto flex h-[92vh] w-full max-w-[1600px] flex-col items-center gap-4 lg:flex-row lg:items-stretch lg:gap-0"
+            className="relative mx-auto flex h-[92vh] w-full max-w-[1600px] flex-col items-center gap-4 lg:flex-row lg:items-stretch lg:gap-0"
             onClick={(event) => event.stopPropagation()}
           >
             {/* 左侧大图 */}
