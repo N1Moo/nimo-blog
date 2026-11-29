@@ -299,6 +299,15 @@ const PhotoGallery: React.FC = () => {
             {activeTag ? `#${activeTag}` : activeSeries === "__all" ? "精选作品" : activeSeries}
           </h1>
           <p className="text-xs text-neutral-400 dark:text-neutral-500">{tagFilteredPhotos.length} 张作品</p>
+          <a
+            href="/admin/photos"
+            className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-neutral-300 px-3.5 py-1.5 text-xs font-medium text-neutral-600 transition-all duration-300 hover:-translate-y-0.5 hover:border-neutral-900 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-100 dark:hover:text-neutral-100"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            上传
+          </a>
         </div>
 
         {error ? (
