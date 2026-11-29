@@ -132,6 +132,7 @@ export type PhotoMeta = {
   sizeBytes?: number;
   takenAt?: string;
   title?: string;
+  tags?: string[];
 };
 
 const META_KEY = "_metadata/photos.json";

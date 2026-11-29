@@ -124,6 +124,12 @@ export const POST = async ({ request }: { request: Request }) => {
   const uploaded: Array<{ key: string; publicUrl: string }> = [];
   const failed: Array<{ fileName: string; reason: string }> = [];
 
+  // 标签：逗号/顿号/空白分隔，去重去空
+  const tags = String(formData.get("tags") ?? "")
+    .split(/[,，、\s]+/)
+    .map((tag) => sanitizeSegment(tag))
+    .filter((tag, index, list) => tag && list.indexOf(tag) === index);
+
   for (const file of files) {
     try {
       if (file.size > MAX_FILE_BYTES) {
@@ -145,7 +151,10 @@ export const POST = async ({ request }: { request: Request }) => {
       // 解析 EXIF 并写入桶内元数据
       const exifMeta = await extractExifMeta(buffer);
       const metaEntry: PhotoMeta = { ...exifMeta, sizeBytes: file.size };
-      if (Object.keys(exifMeta).length > 0 || file.size > 0) {
+      if (tags.length > 0) {
+        metaEntry.tags = tags;
+      }
+      if (Object.keys(metaEntry).length > 0) {
         const allMeta = await readPhotoMeta();
         allMeta[key] = { ...allMeta[key], ...metaEntry };
         await writePhotoMeta(allMeta);

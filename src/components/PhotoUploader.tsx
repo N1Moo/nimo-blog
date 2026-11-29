@@ -10,12 +10,27 @@ const PHOTO_PATTERN = /\.(jpe?g|png|webp|avif|gif)$/i;
 const PhotoUploader: React.FC = () => {
   const [password, setPassword] = useState("");
   const [series, setSeries] = useState("");
+  const [tagDraft, setTagDraft] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [result, setResult] = useState<UploadResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const addTag = useCallback(() => {
+    const value = tagDraft.trim().replace(/[\\/:*?"<>|#%]/g, "");
+    if (!value) {
+      return;
+    }
+    setTags((current) => (current.includes(value) ? current : [...current, value]));
+    setTagDraft("");
+  }, [tagDraft]);
+
+  const removeTag = useCallback((tag: string) => {
+    setTags((current) => current.filter((item) => item !== tag));
+  }, []);
 
   const addFiles = useCallback((incoming: FileList | null) => {
     if (!incoming) {
@@ -45,6 +60,7 @@ const PhotoUploader: React.FC = () => {
     try {
       const formData = new FormData();
       formData.set("series", series.trim() || "未分组");
+      formData.set("tags", tags.join(","));
       for (const file of files) {
         formData.append("files", file);
       }
@@ -109,6 +125,44 @@ const PhotoUploader: React.FC = () => {
             placeholder="例如：香港 / 新疆 / 武汉"
           />
         </label>
+
+        <div className="grid gap-1.5">
+          <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
+            标签（可选，回车添加，支持多个）
+          </span>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-300 bg-white px-3 py-2 dark:border-neutral-700 dark:bg-neutral-900">
+            {tags.map((tag) => (
+              <span
+                key={tag}
+                className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-2.5 py-0.5 text-xs font-medium text-white dark:bg-neutral-100 dark:text-neutral-900"
+              >
+                {tag}
+                <button
+                  type="button"
+                  onClick={() => removeTag(tag)}
+                  className="text-white/70 transition hover:text-white dark:text-neutral-900/60 dark:hover:text-neutral-900"
+                  aria-label={`删除标签 ${tag}`}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            <input
+              type="text"
+              value={tagDraft}
+              onChange={(event) => setTagDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  addTag();
+                }
+              }}
+              onBlur={addTag}
+              className="min-w-[120px] flex-1 border-0 bg-transparent text-sm text-neutral-900 outline-none placeholder:text-neutral-400 dark:text-neutral-100 dark:placeholder:text-neutral-500"
+              placeholder={tags.length === 0 ? "例如：人像 / 樱花 / 夜景" : "继续添加..."}
+            />
+          </div>
+        </div>
 
         <div
           onDragOver={(event) => {

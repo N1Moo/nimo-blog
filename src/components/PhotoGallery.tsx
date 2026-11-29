@@ -12,6 +12,7 @@ interface PhotoMeta {
   sizeBytes?: number;
   takenAt?: string;
   title?: string;
+  tags?: string[];
 }
 
 interface PhotoRecord {
@@ -85,12 +86,22 @@ const PhotoGallery: React.FC = () => {
   const [loadedIds, setLoadedIds] = useState<Record<string, true>>({});
   const scrollLockStateRef = useRef<{ scrollX: number; scrollY: number } | null>(null);
 
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+
   const filteredPhotos = useMemo(
     () => (activeSeries === "__all" ? photos : photos.filter((photo) => photo.series === activeSeries)),
     [photos, activeSeries],
   );
 
-  const selectedPhoto = selectedIndex !== null ? filteredPhotos[selectedIndex] : null;
+  const tagFilteredPhotos = useMemo(
+    () =>
+      activeTag
+        ? filteredPhotos.filter((photo) => photo.meta?.tags?.includes(activeTag))
+        : filteredPhotos,
+    [filteredPhotos, activeTag],
+  );
+
+  const selectedPhoto = selectedIndex !== null ? tagFilteredPhotos[selectedIndex] : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -139,9 +150,9 @@ const PhotoGallery: React.FC = () => {
 
   const showNext = useCallback(() => {
     setSelectedIndex((current) =>
-      current === null || current >= filteredPhotos.length - 1 ? current : current + 1,
+      current === null || current >= tagFilteredPhotos.length - 1 ? current : current + 1,
     );
-  }, [filteredPhotos.length]);
+  }, [tagFilteredPhotos.length]);
 
   useEffect(() => {
     if (selectedIndex === null) {
@@ -178,11 +189,39 @@ const PhotoGallery: React.FC = () => {
 
   const displayTitle = (photo: PhotoRecord) => photo.meta?.title?.trim() || photo.fileName.replace(/\.[^.]+$/, "");
 
+  // 汇总所有标签（按出现次数排序）
+  const allTags = useMemo(() => {
+    const counter = new Map<string, number>();
+    for (const photo of photos) {
+      for (const tag of photo.meta?.tags ?? []) {
+        counter.set(tag, (counter.get(tag) ?? 0) + 1);
+      }
+    }
+    return [...counter.entries()]
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((left, right) => right.count - left.count);
+  }, [photos]);
+
+  const selectSeries = (seriesKey: string) => {
+    setActiveSeries(seriesKey);
+    setActiveTag(null);
+    setSelectedIndex(null);
+  };
+
+  const selectTag = (tag: string) => {
+    setActiveTag((current) => (current === tag ? null : tag));
+    setSelectedIndex(null);
+  };
+
   const sidebarButtonClass = (active: boolean) =>
-    `flex w-full items-center justify-between gap-4 border-b border-neutral-200 pb-3 text-left transition-colors duration-300 dark:border-neutral-800 ${
+    `group relative flex w-full items-center justify-between gap-4 pb-3 text-left transition-all duration-300 ${
       active
         ? "font-semibold text-neutral-900 dark:text-neutral-50"
-        : "font-medium text-neutral-400 hover:text-neutral-900 dark:text-neutral-500 dark:hover:text-neutral-50"
+        : "font-medium text-neutral-400 hover:translate-x-1 hover:text-neutral-900 dark:text-neutral-500 dark:hover:text-neutral-50"
+    }`;
+  const sidebarUnderlineClass = (active: boolean) =>
+    `absolute bottom-0 left-0 h-[1.5px] bg-neutral-900 transition-all duration-300 dark:bg-neutral-100 ${
+      active ? "w-full" : "w-0 group-hover:w-1/3"
     }`;
 
   const iconButtonClass =
@@ -195,16 +234,14 @@ const PhotoGallery: React.FC = () => {
         <nav aria-label="全部照片" className="mt-0">
           <button
             type="button"
-            onClick={() => {
-              setActiveSeries("__all");
-              setSelectedIndex(null);
-            }}
+            onClick={() => selectSeries("__all")}
             className={sidebarButtonClass(activeSeries === "__all")}
           >
             <span className="text-[15px]">全部作品</span>
             <span className="shrink-0 text-xs tabular-nums text-neutral-300 dark:text-neutral-600">
               {photos.length}
             </span>
+            <span className={sidebarUnderlineClass(activeSeries === "__all")} />
           </button>
         </nav>
 
@@ -213,32 +250,55 @@ const PhotoGallery: React.FC = () => {
             <button
               key={group.series}
               type="button"
-              onClick={() => {
-                setActiveSeries(group.series);
-                setSelectedIndex(null);
-              }}
-              className={`flex w-full items-start justify-between gap-3 text-left transition-colors duration-300 ${
+              onClick={() => selectSeries(group.series)}
+              className={`group relative flex w-full items-start justify-between gap-3 text-left transition-all duration-300 ${
                 activeSeries === group.series
-                  ? "text-neutral-900 dark:text-neutral-50"
-                  : "text-neutral-400 hover:text-neutral-900 dark:text-neutral-500 dark:hover:text-neutral-50"
+                  ? "translate-x-1 text-neutral-900 dark:text-neutral-50"
+                  : "translate-x-0 text-neutral-400 hover:translate-x-1 hover:text-neutral-900 dark:text-neutral-500 dark:hover:text-neutral-50"
               }`}
             >
               <span className="min-w-0 flex-1 truncate text-sm leading-snug">{group.series}</span>
               <span className="shrink-0 pt-[1px] text-xs tabular-nums text-neutral-300 dark:text-neutral-600">
                 {group.count}
               </span>
+              <span className={sidebarUnderlineClass(activeSeries === group.series)} />
             </button>
           ))}
         </nav>
+
+        {allTags.length > 0 ? (
+          <nav aria-label="标签" className="mt-10">
+            <p className="mb-3 text-[11px] uppercase tracking-[0.2em] text-neutral-300 dark:text-neutral-600">
+              标签
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {allTags.map(({ tag, count }) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => selectTag(tag)}
+                  className={`rounded-full border px-3 py-1 text-xs transition-all duration-300 ${
+                    activeTag === tag
+                      ? "border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900"
+                      : "border-neutral-200 text-neutral-500 hover:-translate-y-0.5 hover:border-neutral-900 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-100 dark:hover:text-neutral-100"
+                  }`}
+                >
+                  {tag}
+                  <span className="ml-1 text-[10px] tabular-nums opacity-60">{count}</span>
+                </button>
+              ))}
+            </div>
+          </nav>
+        ) : null}
       </aside>
 
       {/* 右侧作品网格 */}
       <div className="min-w-0 flex-1">
         <div className="mb-6 flex items-baseline justify-between gap-3 border-b border-neutral-200 pb-4 transition-colors duration-500 dark:border-neutral-800 sm:mb-10 sm:pb-5">
           <h1 className="text-xl font-medium tracking-tight text-neutral-900 transition-colors duration-500 dark:text-neutral-50 sm:text-2xl md:text-3xl">
-            {activeSeries === "__all" ? "精选作品" : activeSeries}
+            {activeTag ? `#${activeTag}` : activeSeries === "__all" ? "精选作品" : activeSeries}
           </h1>
-          <p className="text-xs text-neutral-400 dark:text-neutral-500">{filteredPhotos.length} 张作品</p>
+          <p className="text-xs text-neutral-400 dark:text-neutral-500">{tagFilteredPhotos.length} 张作品</p>
         </div>
 
         {error ? (
@@ -257,7 +317,7 @@ const PhotoGallery: React.FC = () => {
           </div>
         ) : null}
 
-        {!isLoading && !error && filteredPhotos.length === 0 ? (
+        {!isLoading && !error && tagFilteredPhotos.length === 0 ? (
           <div className="py-16 text-center text-sm text-neutral-500 dark:text-neutral-400">
             {photos.length === 0
               ? "还没有作品。前往 /admin/photos 上传照片即可开始。"
@@ -265,12 +325,12 @@ const PhotoGallery: React.FC = () => {
           </div>
         ) : null}
 
-        {!isLoading && filteredPhotos.length > 0 ? (
+        {!isLoading && tagFilteredPhotos.length > 0 ? (
           <div
             aria-live="polite"
             className="grid grid-cols-1 gap-7 sm:gap-8 md:grid-cols-2 xl:grid-cols-3"
           >
-            {filteredPhotos.map((photo, photoIndex) => {
+            {tagFilteredPhotos.map((photo, photoIndex) => {
               const order = photoIndex + 1;
               const exifLine = [
                 photo.meta?.camera,
@@ -319,6 +379,18 @@ const PhotoGallery: React.FC = () => {
                       {exifLine ? (
                         <p className="mt-1 text-xs text-neutral-400 dark:text-neutral-500">📷 {exifLine}</p>
                       ) : null}
+                      {(photo.meta?.tags?.length ?? 0) > 0 ? (
+                        <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                          {photo.meta!.tags!.map((tag) => (
+                            <span
+                              key={tag}
+                              className="rounded-full border border-neutral-200 px-2 py-0.5 text-[10px] text-neutral-500 transition-colors duration-300 group-hover:border-neutral-400 group-hover:text-neutral-700 dark:border-neutral-700 dark:text-neutral-400 dark:group-hover:border-neutral-500 dark:group-hover:text-neutral-200"
+                            >
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                   </button>
                 </article>
@@ -366,7 +438,7 @@ const PhotoGallery: React.FC = () => {
             </button>
           ) : null}
 
-          {selectedIndex !== null && selectedIndex < filteredPhotos.length - 1 ? (
+          {selectedIndex !== null && selectedIndex < tagFilteredPhotos.length - 1 ? (
             <button
               type="button"
               onClick={(event) => {
@@ -407,6 +479,19 @@ const PhotoGallery: React.FC = () => {
                   <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
                     {selectedPhoto.series}
                   </p>
+
+                  {(selectedPhoto.meta.tags?.length ?? 0) > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {selectedPhoto.meta.tags!.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
 
                   <p className="mt-6 text-center text-[22px] font-bold leading-tight">
                     {selectedPhoto.meta.camera || "未知相机"}
