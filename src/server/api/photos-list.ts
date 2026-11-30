@@ -55,8 +55,8 @@ export const GET = async ({ request }: { request: Request }) => {
     return new Response(JSON.stringify(payload), {
       headers: {
         "Content-Type": "application/json",
-        "Cache-Control": "public, s-maxage=300",
-        "CDN-Cache-Control": "public, max-age=300",
+        "Cache-Control": "public, s-maxage=60, stale-while-revalidate=30",
+        "CDN-Cache-Control": "public, max-age=60",
       },
     });
   } catch (error) {

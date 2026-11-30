@@ -111,7 +111,7 @@ const PhotoGallery: React.FC = () => {
       setError(null);
 
       try {
-        const response = await fetch("/api/photos-list");
+        const response = await fetch("/api/photos-list", { cache: "no-store" });
         const data = await response.json().catch(() => null);
 
         if (!cancelled && !response.ok) {
