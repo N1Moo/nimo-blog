@@ -1,4 +1,5 @@
 import { S3Client, ListObjectsV2Command, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { readEnv } from "./env.js";
 
 export type R2PhotoObject = {
@@ -117,6 +118,27 @@ export async function deletePhotoObject(key: string) {
       Key: key,
     }),
   );
+}
+
+// 浏览器直传凭证：绕过 Vercel 函数 4.5MB 请求体限制，照片从浏览器 PUT 直传 R2
+export async function createPresignedUpload(key: string, contentType: string) {
+  if (!isR2Configured()) {
+    throw new Error("R2 未配置");
+  }
+
+  const client = getClient();
+  const url = await getSignedUrl(
+    client,
+    new PutObjectCommand({
+      Bucket: R2_BUCKET(),
+      Key: key,
+      ContentType: contentType,
+      CacheControl: "public, max-age=31536000, immutable",
+    }),
+    { expiresIn: 600 },
+  );
+
+  return { url, fields: {} as Record<string, string> };
 }
 
 // 元数据文件存放在桶内固定路径，随照片上传/删除同步维护

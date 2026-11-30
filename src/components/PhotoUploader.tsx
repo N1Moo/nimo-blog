@@ -1,11 +1,75 @@
 import React, { useCallback, useRef, useState } from "react";
+import exifr from "exifr";
 
 type UploadResult = {
   uploaded: Array<{ key: string; publicUrl: string }>;
   failed: Array<{ fileName: string; reason: string }>;
 };
 
+type PresignResponse = {
+  issued: Array<{
+    key: string;
+    publicUrl: string;
+    uploadUrl: string;
+    fields: Record<string, string>;
+  }>;
+  failed: Array<{ fileName: string; reason: string }>;
+};
+
 const PHOTO_PATTERN = /\.(jpe?g|png|webp|avif|gif)$/i;
+
+const formatShutter = (value: number | undefined) => {
+  if (!value || value <= 0) {
+    return undefined;
+  }
+  if (value >= 1) {
+    return `${value}s`;
+  }
+  return `1/${Math.round(1 / value)}s`;
+};
+
+// 浏览器本地解析 EXIF（读本地文件，无需下载原图）
+const extractExifLocal = async (file: File) => {
+  try {
+    const meta = await exifr.parse(await file.arrayBuffer(), {
+      pick: ["Make", "Model", "LensModel", "FNumber", "ExposureTime", "ISO", "DateTimeOriginal", "FocalLength", "ExifImageWidth", "ExifImageHeight"],
+    });
+
+    if (!meta) {
+      return {};
+    }
+
+    const make = typeof meta.Make === "string" ? meta.Make.trim() : "";
+    const model = typeof meta.Model === "string" ? meta.Model.trim() : "";
+    let camera = [make, model]
+      .filter((part, index, list) => part && list.indexOf(part) === index)
+      .join(" ")
+      .trim();
+    if (model && camera.startsWith(model)) {
+      camera = model;
+    }
+
+    return {
+      camera: camera || undefined,
+      lens: typeof meta.LensModel === "string" && meta.LensModel.trim() ? meta.LensModel.trim() : undefined,
+      aperture: typeof meta.FNumber === "number" ? `f/${meta.FNumber}` : undefined,
+      shutter: formatShutter(typeof meta.ExposureTime === "number" ? meta.ExposureTime : undefined),
+      iso: typeof meta.ISO === "number" ? `ISO${meta.ISO}` : undefined,
+      focalLength:
+        typeof meta.FocalLength === "number" && meta.FocalLength > 0
+          ? `${Math.round(meta.FocalLength)}mm`
+          : undefined,
+      width: typeof meta.ExifImageWidth === "number" ? meta.ExifImageWidth : undefined,
+      height: typeof meta.ExifImageHeight === "number" ? meta.ExifImageHeight : undefined,
+      takenAt:
+        meta.DateTimeOriginal instanceof Date && !Number.isNaN(meta.DateTimeOriginal.getTime())
+          ? meta.DateTimeOriginal.toISOString()
+          : undefined,
+    };
+  } catch {
+    return {};
+  }
+};
 
 const PhotoUploader: React.FC = () => {
   const [password, setPassword] = useState("");
@@ -14,6 +78,7 @@ const PhotoUploader: React.FC = () => {
   const [tags, setTags] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -56,35 +121,90 @@ const PhotoUploader: React.FC = () => {
     setUploading(true);
     setError(null);
     setResult(null);
+    setProgress({ done: 0, total: files.length });
 
     try {
-      const formData = new FormData();
-      formData.set("series", series.trim() || "未分组");
-      formData.set("tags", tags.join(","));
-      for (const file of files) {
-        formData.append("files", file);
-      }
+      // 1. 浏览器本地解析每张照片的 EXIF
+      const fileMetas = await Promise.all(
+        files.map(async (file) => ({ file, meta: await extractExifLocal(file) })),
+      );
 
-      const response = await fetch("/api/photos-upload", {
+      // 2. 向服务端申请直传凭证（只传文件名和元数据，不传文件体）
+      const presignResponse = await fetch("/api/photos-upload", {
         method: "POST",
-        headers: { "x-admin-password": password },
-        body: formData,
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-password": password,
+        },
+        body: JSON.stringify({
+          series: series.trim() || "未分组",
+          tags,
+          files: fileMetas.map(({ file, meta }) => ({
+            fileName: file.name,
+            contentType: file.type || "application/octet-stream",
+            size: file.size,
+            meta,
+          })),
+        }),
       });
 
-      const data = await response.json().catch(() => null);
+      const presignData = (await presignResponse.json().catch(() => null)) as
+        | (PresignResponse & { error?: string })
+        | null;
 
-      if (!response.ok) {
-        throw new Error(data?.error || `上传失败（${response.status}）`);
+      if (!presignResponse.ok || !presignData) {
+        throw new Error(presignData?.error || `申请上传凭证失败（${presignResponse.status}）`);
       }
 
-      setResult(data as UploadResult);
+      // 3. 逐张从浏览器直传 R2
+      const uploaded: UploadResult["uploaded"] = [];
+      const failed: UploadResult["failed"] = [...presignData.failed];
+      let done = 0;
+
+      for (const item of presignData.issued) {
+        const file = fileMetas.find(({ file }) => {
+          const safeName = file.name.replace(/[\\/:*?"<>|#%]/g, "").replace(/\s+/g, "-").trim();
+          return `${series.trim() || "未分组"}/${safeName}` === item.key;
+        })?.file;
+
+        try {
+          if (!file) {
+            throw new Error("本地文件匹配失败");
+          }
+
+          const putResponse = await fetch(item.uploadUrl, {
+            method: "PUT",
+            headers: {
+              "Content-Type": file.type || "application/octet-stream",
+            },
+            body: file,
+          });
+
+          if (!putResponse.ok) {
+            throw new Error(`R2 返回 ${putResponse.status}`);
+          }
+
+          uploaded.push({ key: item.key, publicUrl: item.publicUrl });
+        } catch (uploadError) {
+          failed.push({
+            fileName: file?.name ?? item.key,
+            reason: uploadError instanceof Error ? uploadError.message : "直传失败",
+          });
+        } finally {
+          done += 1;
+          setProgress({ done, total: fileMetas.length });
+        }
+      }
+
+      setResult({ uploaded, failed });
       setFiles([]);
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : "上传失败");
     } finally {
       setUploading(false);
+      setProgress(null);
     }
-  }, [files, password, series]);
+  }, [files, password, series, tags]);
 
   const totalSizeMB = files.reduce((sum, file) => sum + file.size, 0) / 1024 / 1024;
 
@@ -97,7 +217,7 @@ const PhotoUploader: React.FC = () => {
         照片上传
       </h1>
       <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-        上传到 Cloudflare R2，按「系列」文件夹分组。文件夹名即相册页左侧导航的系列名。
+        照片从浏览器直传 Cloudflare R2（不限制大小），EXIF 在本地解析。按「系列」文件夹分组，文件夹名即相册页左侧导航的系列名。
       </p>
 
       <div className="mt-8 grid gap-5">
@@ -186,7 +306,7 @@ const PhotoUploader: React.FC = () => {
             拖拽照片到这里，或点击选择文件
           </p>
           <p className="mt-1 text-xs text-neutral-400 dark:text-neutral-500">
-            支持 jpg / png / webp / avif / gif，单张 ≤ 25MB
+            支持 jpg / png / webp / avif / gif，单张 ≤ 200MB
           </p>
           <input
             ref={fileInputRef}
@@ -223,13 +343,19 @@ const PhotoUploader: React.FC = () => {
           </div>
         ) : null}
 
+        {progress ? (
+          <div className="text-center text-xs text-neutral-500 dark:text-neutral-400">
+            直传进度 {progress.done} / {progress.total}
+          </div>
+        ) : null}
+
         <button
           type="button"
           onClick={upload}
           disabled={uploading || files.length === 0}
           className="rounded-full bg-neutral-900 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-700 disabled:cursor-not-allowed disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300"
         >
-          {uploading ? `上传中（${files.length} 张）...` : "开始上传"}
+          {uploading ? `上传中（${progress?.done ?? 0}/${progress?.total ?? files.length}）` : "开始上传"}
         </button>
 
         {error ? (
