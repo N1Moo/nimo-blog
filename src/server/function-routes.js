@@ -27,6 +27,6 @@ export const FUNCTION_ROUTES = [
   {
     route: "photos-upload",
     handlerModule: "src/server/api/photos-upload",
-    methods: ["POST", "DELETE"],
+    methods: ["POST", "DELETE", "PATCH"],
   },
 ];

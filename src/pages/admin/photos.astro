@@ -1,16 +1,16 @@
 ---
 import Layout from "@/components/layout/Layout.astro";
-import PhotoUploader from "@/components/PhotoUploader";
+import PhotoAdminTabs from "@/components/PhotoAdminTabs";
 
 export const prerender = true;
 ---
 
 <Layout
-  title="照片上传"
-  description="管理员照片上传"
+  title="照片管理"
+  description="管理员照片上传与管理"
   pageType="page"
   hideHeader={true}
   hideFooter={true}
 >
-  <PhotoUploader client:load />
+  <PhotoAdminTabs client:load />
 </Layout>

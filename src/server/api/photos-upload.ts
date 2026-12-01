@@ -1,4 +1,4 @@
-import { isPhotoKey, seriesFromKey, readPhotoMeta, writePhotoMeta, createPresignedUpload, type PhotoMeta } from "../../lib/server/r2-photos.js";
+import { isPhotoKey, seriesFromKey, readPhotoMeta, writePhotoMeta, createPresignedUpload, movePhotoObjects, listAllPhotoObjects, type PhotoMeta } from "../../lib/server/r2-photos.js";
 import { readEnv } from "../../lib/server/env.js";
 import { createServerRequestLog } from "../../lib/server/request-log.js";
 
@@ -204,4 +204,149 @@ export const DELETE = async ({ request }: { request: Request }) => {
       headers: { "Content-Type": "application/json" },
     });
   }
+};
+
+// PATCH：管理操作 —— 重命名系列 / 批量更新标签 / 标题
+export const PATCH = async ({ request }: { request: Request }) => {
+  const log = createServerRequestLog("api.photos-manage", request, {});
+
+  if (!ADMIN_PASSWORD()) {
+    log.respond(500, { reason: "admin_password_not_set" });
+    return new Response(JSON.stringify({ error: "未设置 PHOTOS_ADMIN_PASSWORD 环境变量" }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  if (!verifyPassword(request)) {
+    log.respond(401, { reason: "unauthorized_manage" });
+    return unauthorized();
+  }
+
+  let body: {
+    action?: "rename-series" | "update-photo";
+    // rename-series
+    fromSeries?: string;
+    toSeries?: string;
+    // update-photo
+    key?: string;
+    tags?: string[];
+    title?: string;
+  };
+
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    log.respond(400, { reason: "invalid_json" });
+    return new Response(JSON.stringify({ error: "请求体不是有效 JSON" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // —— 重命名系列：迁移对象前缀 + 同步更新元数据里的 key 与 series ——
+  if (body.action === "rename-series") {
+    const fromSeries = sanitizeSegment(String(body.fromSeries ?? ""));
+    const toSeries = sanitizeSegment(String(body.toSeries ?? ""));
+
+    if (!fromSeries || !toSeries || fromSeries === toSeries || fromSeries.includes("..") || toSeries.includes("..")) {
+      log.respond(400, { reason: "invalid_series_name" });
+      return new Response(JSON.stringify({ error: "系列名无效或相同" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    try {
+      const objects = await listAllPhotoObjects();
+      const affected = objects.filter((item) => item.series === fromSeries);
+
+      if (affected.length === 0) {
+        return new Response(JSON.stringify({ error: `系列「${fromSeries}」不存在` }), {
+          status: 404,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      const items = affected.map((item) => ({
+        fromKey: item.key,
+        toKey: `${toSeries}/${item.fileName}`,
+      }));
+
+      const moved = await movePhotoObjects(items);
+
+      const allMeta = await readPhotoMeta();
+      for (const [oldKey, newKey] of Object.entries(moved)) {
+        if (oldKey in allMeta) {
+          allMeta[newKey] = { ...allMeta[oldKey] };
+          delete allMeta[oldKey];
+        }
+      }
+      await writePhotoMeta(allMeta);
+
+      log.respond(200, { reason: "series_renamed", from: fromSeries, to: toSeries, moved: moved.length });
+      return new Response(JSON.stringify({ ok: true, moved: moved.length }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    } catch (error) {
+      log.error("photos_manage.rename_error", error, {});
+      log.respond(500, { reason: "rename_failed" });
+      return new Response(JSON.stringify({ error: error instanceof Error ? error.message : "重命名失败" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
+
+  // —— 更新单张照片的标签 / 标题 ——
+  if (body.action === "update-photo") {
+    const key = String(body.key ?? "");
+    if (!key || key.includes("..") || !isPhotoKey(key)) {
+      log.respond(400, { reason: "invalid_key" });
+      return new Response(JSON.stringify({ error: "无效的文件 key" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const tags = Array.isArray(body.tags)
+      ? body.tags.map((tag) => sanitizeSegment(String(tag))).filter((tag, index, list) => tag && list.indexOf(tag) === index)
+      : undefined;
+    const title = body.title !== undefined ? sanitizeSegment(String(body.title)) : undefined;
+
+    try {
+      const allMeta = await readPhotoMeta();
+
+      if (!(key in allMeta)) {
+        allMeta[key] = {};
+      }
+
+      if (tags !== undefined) {
+        allMeta[key].tags = tags.length > 0 ? tags : undefined;
+      }
+      if (title !== undefined) {
+        allMeta[key].title = title || undefined;
+      }
+
+      await writePhotoMeta(allMeta);
+
+      log.respond(200, { reason: "photo_updated", key });
+      return new Response(JSON.stringify({ ok: true, meta: allMeta[key] }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    } catch (error) {
+      log.error("photos_manage.update_error", error, {});
+      log.respond(500, { reason: "update_failed" });
+      return new Response(JSON.stringify({ error: "更新失败" }), {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
+
+  log.respond(400, { reason: "unknown_action" });
+  return new Response(JSON.stringify({ error: "未知操作" }), {
+    status: 400,
+    headers: { "Content-Type": "application/json" },
+  });
 };

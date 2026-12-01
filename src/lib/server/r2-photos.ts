@@ -1,4 +1,4 @@
-import { S3Client, ListObjectsV2Command, PutObjectCommand, DeleteObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, ListObjectsV2Command, PutObjectCommand, DeleteObjectCommand, GetObjectCommand, CopyObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { readEnv } from "./env.js";
 
@@ -139,6 +139,40 @@ export async function createPresignedUpload(key: string, contentType: string) {
   );
 
   return { url, fields: {} as Record<string, string> };
+}
+
+// 批量移动照片（重命名系列 = 把旧文件夹下所有对象复制到新前缀再删除旧对象）
+// 返回实际迁移的 key 映射 oldKey -> newKey
+export async function movePhotoObjects(
+  items: Array<{ fromKey: string; toKey: string }>,
+): Promise<Record<string, string>> {
+  if (!isR2Configured()) {
+    throw new Error("R2 未配置");
+  }
+
+  const client = getClient();
+  const moved: Record<string, string> = {};
+
+  for (const { fromKey, toKey } of items) {
+    if (fromKey === toKey) {
+      moved[fromKey] = toKey;
+      continue;
+    }
+
+    await client.send(
+      new CopyObjectCommand({
+        Bucket: R2_BUCKET(),
+        CopySource: `${R2_BUCKET()}/${fromKey.split("/").map(encodeURIComponent).join("/")}`,
+        Key: toKey,
+        MetadataDirective: "COPY",
+        CacheControl: "public, max-age=31536000, immutable",
+      }),
+    );
+    await client.send(new DeleteObjectCommand({ Bucket: R2_BUCKET(), Key: fromKey }));
+    moved[fromKey] = toKey;
+  }
+
+  return moved;
 }
 
 // 元数据文件存放在桶内固定路径，随照片上传/删除同步维护
