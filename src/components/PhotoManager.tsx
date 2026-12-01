@@ -20,10 +20,7 @@ type SeriesGroup = { series: string; count: number };
 const inputClassName =
   "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none transition focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:focus:border-neutral-300";
 
-const PhotoManager: React.FC = () => {
-  const [password, setPassword] = useState("");
-  const [verified, setVerified] = useState(false);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
+const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
   const [photos, setPhotos] = useState<PhotoEntry[]>([]);
   const [series, setSeries] = useState<SeriesGroup[]>([]);
   const [filterSeries, setFilterSeries] = useState<string>("__all");
@@ -51,33 +48,8 @@ const PhotoManager: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (verified) {
-      load();
-    }
-  }, [verified, load]);
-
-  const verify = useCallback(async () => {
-    setVerifyError(null);
-    try {
-      // 用一次 PATCH 无操作请求验证密码
-      const probe = await fetch("/api/photos-upload", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json", "x-admin-password": password },
-        body: JSON.stringify({ action: "update-photo", key: "__probe__", tags: [] }),
-      });
-      if (probe.status === 401) {
-        setVerifyError("密码错误");
-        return;
-      }
-      if (probe.status === 500) {
-        setVerifyError("服务端未配置 PHOTOS_ADMIN_PASSWORD");
-        return;
-      }
-      setVerified(true);
-    } catch {
-      setVerifyError("验证请求失败");
-    }
-  }, [password]);
+    load();
+  }, [load]);
 
   const runAction = useCallback(
     async (action: () => Promise<void>, successMessage: string) => {
@@ -164,36 +136,6 @@ const PhotoManager: React.FC = () => {
   };
 
   const filtered = filterSeries === "__all" ? photos : photos.filter((photo) => photo.series === filterSeries);
-
-  if (!verified) {
-    return (
-      <div className="mx-auto w-full max-w-md px-4 py-16">
-        <h1 className="text-xl font-medium text-neutral-900 dark:text-neutral-50">照片管理</h1>
-        <p className="mt-2 text-sm text-neutral-500 dark:text-neutral-400">
-          输入管理密码以重命名系列、编辑标签、删除照片。
-        </p>
-        <div className="mt-6 grid gap-3">
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            onKeyDown={(event) => event.key === "Enter" && verify()}
-            className={inputClassName}
-            placeholder="管理密码"
-            autoComplete="current-password"
-          />
-          <button
-            type="button"
-            onClick={verify}
-            className="rounded-full bg-neutral-900 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-700 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300"
-          >
-            进入管理
-          </button>
-          {verifyError ? <p className="text-sm text-red-600 dark:text-red-300">{verifyError}</p> : null}
-        </div>
-      </div>
-    );
-  }
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-10">

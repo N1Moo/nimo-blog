@@ -71,8 +71,7 @@ const extractExifLocal = async (file: File) => {
   }
 };
 
-const PhotoUploader: React.FC = () => {
-  const [password, setPassword] = useState("");
+const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
   const [series, setSeries] = useState("");
   const [tagDraft, setTagDraft] = useState("");
   const [tags, setTags] = useState<string[]>([]);
@@ -113,8 +112,8 @@ const PhotoUploader: React.FC = () => {
   }, []);
 
   const upload = useCallback(async () => {
-    if (files.length === 0 || !password.trim()) {
-      setError(files.length === 0 ? "请先选择照片" : "请输入管理密码");
+    if (files.length === 0 || !password) {
+      setError(files.length === 0 ? "请先选择照片" : "管理密码未解锁");
       return;
     }
 
@@ -221,18 +220,6 @@ const PhotoUploader: React.FC = () => {
       </p>
 
       <div className="mt-8 grid gap-5">
-        <label className="grid gap-1.5">
-          <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">管理密码</span>
-          <input
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            className={inputClassName}
-            placeholder="PHOTOS_ADMIN_PASSWORD"
-            autoComplete="current-password"
-          />
-        </label>
-
         <label className="grid gap-1.5">
           <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
             系列名（即 R2 文件夹名，可输入新名称创建）
