@@ -5,10 +5,34 @@ import PhotoManager from "./PhotoManager";
 // 密码会话缓存：标签页关闭即失效，不落 localStorage
 const SESSION_KEY = "photos-admin-password";
 
+const readSession = () => {
+  try {
+    return typeof sessionStorage !== "undefined" ? sessionStorage.getItem(SESSION_KEY) : null;
+  } catch {
+    return null;
+  }
+};
+
+const writeSession = (value: string) => {
+  try {
+    sessionStorage.setItem(SESSION_KEY, value);
+  } catch {
+    // SSR 或隐私模式下的无痕限制，忽略
+  }
+};
+
+const clearSession = () => {
+  try {
+    clearSession();
+  } catch {
+    // 同上
+  }
+};
+
 const PhotoAdminTabs: React.FC = () => {
   const [tab, setTab] = useState<"upload" | "manage">("upload");
-  const [password, setPassword] = useState<string>(() => sessionStorage.getItem(SESSION_KEY) ?? "");
-  const [verified, setVerified] = useState<boolean>(() => Boolean(sessionStorage.getItem(SESSION_KEY)));
+  const [password, setPassword] = useState<string>(() => readSession() ?? "");
+  const [verified, setVerified] = useState<boolean>(() => Boolean(readSession()));
   const [passwordDraft, setPasswordDraft] = useState("");
   const [verifyError, setVerifyError] = useState<string | null>(null);
 
@@ -32,7 +56,7 @@ const PhotoAdminTabs: React.FC = () => {
       }
 
       setPassword(passwordDraft);
-      sessionStorage.setItem(SESSION_KEY, passwordDraft);
+      writeSession(passwordDraft);
       setVerified(true);
     } catch {
       setVerifyError("验证请求失败");
@@ -40,7 +64,7 @@ const PhotoAdminTabs: React.FC = () => {
   }, [passwordDraft]);
 
   const lock = useCallback(() => {
-    sessionStorage.removeItem(SESSION_KEY);
+    clearSession();
     setPassword("");
     setPasswordDraft("");
     setVerified(false);
@@ -48,7 +72,7 @@ const PhotoAdminTabs: React.FC = () => {
 
   // 挂载时静默复验一次缓存的密码（服务端密码可能已更换）
   useEffect(() => {
-    const cached = sessionStorage.getItem(SESSION_KEY);
+    const cached = readSession();
     if (!cached) {
       return;
     }
@@ -59,7 +83,7 @@ const PhotoAdminTabs: React.FC = () => {
       body: JSON.stringify({ action: "update-photo", key: "__probe__", tags: [] }),
     }).then((probe) => {
       if (probe.status === 401) {
-        sessionStorage.removeItem(SESSION_KEY);
+        clearSession();
         setPassword("");
         setVerified(false);
       }
