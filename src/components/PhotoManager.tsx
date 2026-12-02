@@ -254,11 +254,33 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
           </div>
         </div>
 
-        <div className="mt-4 grid gap-3">
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((photo) => (
-            <div key={photo.key} className="rounded-xl border border-neutral-200 p-4 dark:border-neutral-800">
+            <div
+              key={photo.key}
+              className={`overflow-hidden rounded-xl border transition ${
+                editingKey === photo.key
+                  ? "border-[var(--site-ink)]"
+                  : "border-neutral-200 dark:border-neutral-800"
+              }`}
+            >
+              {/* 缩略图：点击可直接预览大图 */}
+              <a
+                href={photo.publicUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block aspect-[3/2] overflow-hidden bg-neutral-100 dark:bg-neutral-900"
+              >
+                <img
+                  src={photo.publicUrl}
+                  alt={photo.fileName}
+                  loading="lazy"
+                  className="h-full w-full object-cover transition duration-500 hover:scale-[1.03]"
+                />
+              </a>
+
               {editingKey === photo.key ? (
-                <div className="grid gap-3">
+                <div className="grid gap-3 p-4">
                   <input
                     type="text"
                     value={editTitle}
@@ -316,17 +338,26 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
                   </div>
                 </div>
               ) : (
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-neutral-800 dark:text-neutral-200">
-                      {photo.meta?.title || photo.fileName.replace(/\.[^.]+$/, "")}
-                    </p>
-                    <p className="mt-0.5 truncate text-xs text-neutral-400">
-                      {photo.series} · {photo.meta?.camera || "无 EXIF"}
-                      {(photo.meta?.tags?.length ?? 0) > 0 ? ` · ${photo.meta!.tags!.join("、")}` : ""}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-3 text-xs">
+                <div className="p-4">
+                  <p className="truncate text-sm font-medium text-neutral-800 dark:text-neutral-200">
+                    {photo.meta?.title || photo.fileName.replace(/\.[^.]+$/, "")}
+                  </p>
+                  <p className="mt-0.5 truncate text-xs text-neutral-400">
+                    {photo.series} · {photo.meta?.camera || "无 EXIF"}
+                  </p>
+                  {(photo.meta?.tags?.length ?? 0) > 0 ? (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {photo.meta!.tags!.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-full border border-neutral-200 px-2 py-0.5 text-[10px] text-neutral-500 dark:border-neutral-700 dark:text-neutral-400"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="mt-3 flex gap-3 text-xs">
                     <button
                       type="button"
                       onClick={() => startEdit(photo)}
