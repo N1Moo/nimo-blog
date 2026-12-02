@@ -241,7 +241,7 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
             {tags.map((tag) => (
               <span
                 key={tag}
-                className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-2.5 py-0.5 text-xs font-medium text-white dark:bg-neutral-100 dark:text-neutral-900"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--site-ink)] px-2.5 py-0.5 text-xs font-medium text-[var(--site-bg)]"
               >
                 {tag}
                 <button

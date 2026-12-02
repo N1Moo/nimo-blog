@@ -185,7 +185,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
                   type="button"
                   disabled={busy}
                   onClick={() => renameSeries(group.series, renameValue)}
-                  className="rounded-full bg-neutral-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
+                  className="rounded-full bg-[var(--site-ink)] px-4 py-1.5 text-xs font-medium text-[var(--site-bg)] disabled:opacity-40"
                 >
                   确认
                 </button>
@@ -231,7 +231,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
               onClick={() => setFilterSeries("__all")}
               className={`rounded-full px-3 py-1 text-xs transition ${
                 filterSeries === "__all"
-                  ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
+                  ? "bg-[var(--site-ink)] text-[var(--site-bg)] hover:opacity-85"
                   : "border border-neutral-200 text-neutral-500 dark:border-neutral-700 dark:text-neutral-400"
               }`}
             >
@@ -244,7 +244,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
                 onClick={() => setFilterSeries(group.series)}
                 className={`rounded-full px-3 py-1 text-xs transition ${
                   filterSeries === group.series
-                    ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
+                    ? "bg-[var(--site-ink)] text-[var(--site-bg)] hover:opacity-85"
                     : "border border-neutral-200 text-neutral-500 dark:border-neutral-700 dark:text-neutral-400"
                 }`}
               >
@@ -270,7 +270,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
                     {editTags.map((tag) => (
                       <span
                         key={tag}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-neutral-900 px-2.5 py-0.5 text-xs text-white dark:bg-neutral-100 dark:text-neutral-900"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-[var(--site-ink)] px-2.5 py-0.5 text-xs text-[var(--site-bg)]"
                       >
                         {tag}
                         <button
@@ -302,7 +302,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
                       type="button"
                       disabled={busy}
                       onClick={() => savePhoto(photo.key)}
-                      className="rounded-full bg-neutral-900 px-5 py-1.5 text-xs font-medium text-white disabled:opacity-40 dark:bg-neutral-100 dark:text-neutral-900"
+                      className="rounded-full bg-[var(--site-ink)] px-5 py-1.5 text-xs font-medium text-[var(--site-bg)] disabled:opacity-40"
                     >
                       保存
                     </button>

@@ -98,7 +98,7 @@ const PhotoAdminTabs: React.FC = () => {
           onClick={() => setTab("upload")}
           className={`flex-1 rounded-full py-2 text-sm font-medium transition ${
             tab === "upload"
-              ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
+              ? "bg-[var(--site-ink)] text-[var(--site-bg)] hover:opacity-85"
               : "border border-neutral-300 text-neutral-500 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-100"
           }`}
         >
@@ -109,7 +109,7 @@ const PhotoAdminTabs: React.FC = () => {
           onClick={() => setTab("manage")}
           className={`flex-1 rounded-full py-2 text-sm font-medium transition ${
             tab === "manage"
-              ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
+              ? "bg-[var(--site-ink)] text-[var(--site-bg)] hover:opacity-85"
               : "border border-neutral-300 text-neutral-500 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-100"
           }`}
         >
@@ -146,7 +146,7 @@ const PhotoAdminTabs: React.FC = () => {
             <button
               type="button"
               onClick={verify}
-              className="rounded-full bg-neutral-900 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-neutral-700 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300"
+              className="rounded-full bg-[var(--site-ink)] px-6 py-2.5 text-sm font-semibold text-[var(--site-bg)] transition hover:opacity-85"
             >
               解锁
             </button>
