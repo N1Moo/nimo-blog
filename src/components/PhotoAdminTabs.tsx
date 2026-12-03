@@ -93,6 +93,13 @@ const PhotoAdminTabs: React.FC = () => {
   return (
     <div>
       <div className="mx-auto flex w-full max-w-2xl items-center gap-2 px-4 pt-8">
+        <a
+          href="/albums"
+          title="返回相册"
+          className="shrink-0 rounded-full border border-neutral-300 px-3 py-2 text-xs text-neutral-500 transition hover:border-neutral-900 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-100 dark:hover:text-neutral-100"
+        >
+          ← 图墙
+        </a>
         <button
           type="button"
           onClick={() => setTab("upload")}
