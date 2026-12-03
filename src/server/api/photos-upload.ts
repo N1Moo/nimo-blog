@@ -340,9 +340,20 @@ export const PATCH = async ({ request }: { request: Request }) => {
       await writePhotoMeta(allMeta);
 
       log.respond(200, { reason: "photo_updated", key });
-      return new Response(JSON.stringify({ ok: true, meta: allMeta[key] }), {
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          meta: allMeta[key],
+          echo: {
+            receivedTitle: title,
+            receivedDescription: description,
+            receivedTags: tags,
+          },
+        }),
+        {
+          headers: { "Content-Type": "application/json" },
+        },
+      );
     } catch (error) {
       log.error("photos_manage.update_error", error, {});
       log.respond(500, { reason: "update_failed" });
