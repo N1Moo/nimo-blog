@@ -188,6 +188,7 @@ export type PhotoMeta = {
   sizeBytes?: number;
   takenAt?: string;
   title?: string;
+  description?: string;
   tags?: string[];
 };
 

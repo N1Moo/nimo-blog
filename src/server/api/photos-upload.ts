@@ -232,6 +232,7 @@ export const PATCH = async ({ request }: { request: Request }) => {
     key?: string;
     tags?: string[];
     title?: string;
+    description?: string;
   };
 
   try {
@@ -313,6 +314,11 @@ export const PATCH = async ({ request }: { request: Request }) => {
       ? body.tags.map((tag) => sanitizeSegment(String(tag))).filter((tag, index, list) => tag && list.indexOf(tag) === index)
       : undefined;
     const title = body.title !== undefined ? sanitizeSegment(String(body.title)) : undefined;
+    // 描述：保留换行，只清理控制字符，不做文件名级消毒
+    const description =
+      body.description !== undefined
+        ? String(body.description).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").trim()
+        : undefined;
 
     try {
       const allMeta = await readPhotoMeta();
@@ -326,6 +332,9 @@ export const PATCH = async ({ request }: { request: Request }) => {
       }
       if (title !== undefined) {
         allMeta[key].title = title || undefined;
+      }
+      if (description !== undefined) {
+        allMeta[key].description = description || undefined;
       }
 
       await writePhotoMeta(allMeta);

@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from "react";
 type PhotoMeta = {
   camera?: string;
   title?: string;
+  description?: string;
   tags?: string[];
   takenAt?: string;
 };
@@ -35,6 +36,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
   const [tagDraft, setTagDraft] = useState("");
   const [editTags, setEditTags] = useState<string[]>([]);
   const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -92,7 +94,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
         const response = await fetch("/api/photos-upload", {
           method: "PATCH",
           headers: { "Content-Type": "application/json", "x-admin-password": password },
-          body: JSON.stringify({ action: "update-photo", key, tags: editTags, title: editTitle }),
+          body: JSON.stringify({ action: "update-photo", key, tags: editTags, title: editTitle, description: editDescription }),
         });
         const data = await response.json().catch(() => null);
         if (!response.ok) {
@@ -123,6 +125,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
     setEditingKey(photo.key);
     setEditTags(photo.meta?.tags ?? []);
     setEditTitle(photo.meta?.title ?? "");
+    setEditDescription(photo.meta?.description ?? "");
     setTagDraft("");
   };
 
@@ -287,6 +290,12 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
                     onChange={(event) => setEditTitle(event.target.value)}
                     className={inputClassName}
                     placeholder="标题（默认显示文件名）"
+                  />
+                  <textarea
+                    value={editDescription}
+                    onChange={(event) => setEditDescription(event.target.value)}
+                    className={`${inputClassName} min-h-[72px] resize-y`}
+                    placeholder="照片描述（可选，显示在灯箱中，支持多行）"
                   />
                   <div className="flex flex-wrap items-center gap-2 rounded-lg border border-neutral-300 px-3 py-2 dark:border-neutral-700">
                     {editTags.map((tag) => (

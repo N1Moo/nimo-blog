@@ -12,6 +12,7 @@ interface PhotoMeta {
   sizeBytes?: number;
   takenAt?: string;
   title?: string;
+  description?: string;
   tags?: string[];
 }
 
@@ -483,9 +484,15 @@ const PhotoGallery: React.FC = () => {
           >
               <h2 className="text-lg font-semibold leading-snug">{displayTitle(selectedPhoto)}</h2>
 
+              {selectedPhoto.meta?.description ? (
+                <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+                  {selectedPhoto.meta.description}
+                </p>
+              ) : null}
+
               {selectedPhoto.meta ? (
                 <>
-                  <p className="mt-1 text-sm text-neutral-500 dark:text-neutral-400">
+                  <p className="mt-3 text-sm text-neutral-500 dark:text-neutral-400">
                     {selectedPhoto.series}
                   </p>
 
