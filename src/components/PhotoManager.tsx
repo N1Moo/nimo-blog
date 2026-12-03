@@ -102,7 +102,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
         }
         setEditingKey(null);
       }, "照片信息已更新"),
-    [password, editTags, editTitle, runAction],
+    [password, editTags, editTitle, editDescription, runAction],
   );
 
   const deletePhoto = useCallback(
