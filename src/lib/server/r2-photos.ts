@@ -189,6 +189,7 @@ export type PhotoMeta = {
   takenAt?: string;
   title?: string;
   description?: string;
+  featured?: boolean;
   tags?: string[];
 };
 

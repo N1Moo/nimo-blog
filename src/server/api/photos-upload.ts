@@ -233,6 +233,7 @@ export const PATCH = async ({ request }: { request: Request }) => {
     tags?: string[];
     title?: string;
     description?: string;
+    featured?: boolean;
   };
 
   try {
@@ -336,6 +337,9 @@ export const PATCH = async ({ request }: { request: Request }) => {
       if (description !== undefined) {
         allMeta[key].description = description || undefined;
       }
+      if (body.featured !== undefined) {
+        allMeta[key].featured = body.featured === true ? true : undefined;
+      }
 
       await writePhotoMeta(allMeta);
 
@@ -348,6 +352,7 @@ export const PATCH = async ({ request }: { request: Request }) => {
             receivedTitle: title,
             receivedDescription: description,
             receivedTags: tags,
+            receivedFeatured: body.featured,
           },
         }),
         {

@@ -13,6 +13,7 @@ interface PhotoMeta {
   takenAt?: string;
   title?: string;
   description?: string;
+  featured?: boolean;
   tags?: string[];
 }
 
@@ -88,9 +89,11 @@ const PhotoGallery: React.FC = () => {
   const scrollLockStateRef = useRef<{ scrollX: number; scrollY: number } | null>(null);
 
   const [activeTag, setActiveTag] = useState<string | null>(null);
-
   const filteredPhotos = useMemo(
-    () => (activeSeries === "__all" ? photos : photos.filter((photo) => photo.series === activeSeries)),
+    () =>
+      activeSeries === "__all" || activeSeries === "__featured"
+        ? photos
+        : photos.filter((photo) => photo.series === activeSeries),
     [photos, activeSeries],
   );
 
@@ -102,7 +105,22 @@ const PhotoGallery: React.FC = () => {
     [filteredPhotos, activeTag],
   );
 
-  const selectedPhoto = selectedIndex !== null ? tagFilteredPhotos[selectedIndex] : null;
+  const featuredCount = useMemo(
+    () => photos.filter((photo) => photo.meta?.featured === true).length,
+    [photos],
+  );
+
+  const isFeaturedView = activeSeries === "__featured";
+
+  const visiblePhotos = useMemo(
+    () =>
+      isFeaturedView
+        ? tagFilteredPhotos.filter((photo) => photo.meta?.featured === true)
+        : tagFilteredPhotos,
+    [tagFilteredPhotos, isFeaturedView],
+  );
+
+  const selectedPhoto = selectedIndex !== null ? visiblePhotos[selectedIndex] : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -151,9 +169,9 @@ const PhotoGallery: React.FC = () => {
 
   const showNext = useCallback(() => {
     setSelectedIndex((current) =>
-      current === null || current >= tagFilteredPhotos.length - 1 ? current : current + 1,
+      current === null || current >= visiblePhotos.length - 1 ? current : current + 1,
     );
-  }, [tagFilteredPhotos.length]);
+  }, [visiblePhotos.length]);
 
   useEffect(() => {
     if (selectedIndex === null) {
@@ -214,6 +232,15 @@ const PhotoGallery: React.FC = () => {
     setSelectedIndex(null);
   };
 
+  // 顶栏标题逻辑：精选视图 → 精选作品；标签筛选 → #标签；否则系列名
+  const headingText = activeTag
+    ? `#${activeTag}`
+    : isFeaturedView
+      ? "精选作品"
+      : activeSeries === "__all"
+        ? "全部作品"
+        : activeSeries;
+
   const sidebarButtonClass = (active: boolean) =>
     `group relative flex w-full items-center justify-between gap-4 pb-3 text-left transition-all duration-300 ${
       active
@@ -230,16 +257,30 @@ const PhotoGallery: React.FC = () => {
 
   return (
     <div className="flex w-full flex-col lg:flex-row lg:gap-16">
-      {/* 左侧系列导航 */}
+      {/* 左侧导航：精选 / 全部系列 */}
       <aside className="lg:sticky lg:top-24 lg:h-fit lg:w-60 lg:shrink-0">
-        <nav aria-label="全部照片" className="mt-0">
+        <nav aria-label="精选作品">
+          <button
+            type="button"
+            onClick={() => selectSeries("__featured")}
+            className={sidebarButtonClass(isFeaturedView)}
+          >
+            <span className="text-[15px]">精选作品</span>
+            <span className="shrink-0 text-xs tabular-nums text-neutral-300 dark:text-neutral-600">
+              {featuredCount}
+            </span>
+            <span className={sidebarUnderlineClass(isFeaturedView)} />
+          </button>
+        </nav>
+
+        <nav aria-label="全部系列" className="mt-3">
           <button
             type="button"
             onClick={() => selectSeries("__all")}
             className={sidebarButtonClass(activeSeries === "__all")}
           >
-            <span className="text-[15px]">全部作品</span>
-            <span className="shrink-0 text-xs tabular-nums text-neutral-300 dark:text-neutral-600">
+            <span className="text-[14px]">全部系列</span>
+            <span className="shrink-0 text-[11px] tabular-nums text-neutral-300 dark:text-neutral-600">
               {photos.length}
             </span>
             <span className={sidebarUnderlineClass(activeSeries === "__all")} />
@@ -297,9 +338,9 @@ const PhotoGallery: React.FC = () => {
       <div className="min-w-0 flex-1">
         <div className="mb-6 flex items-baseline justify-between gap-3 border-b border-neutral-200 pb-4 transition-colors duration-500 dark:border-neutral-800 sm:mb-10 sm:pb-5">
           <h1 className="text-xl font-medium tracking-tight text-neutral-900 transition-colors duration-500 dark:text-neutral-50 sm:text-2xl md:text-3xl">
-            {activeTag ? `#${activeTag}` : activeSeries === "__all" ? "精选作品" : activeSeries}
+            {headingText}
           </h1>
-          <p className="text-xs text-neutral-400 dark:text-neutral-500">{tagFilteredPhotos.length} 张作品</p>
+          <p className="text-xs text-neutral-400 dark:text-neutral-500">{visiblePhotos.length} 张作品</p>
           <a
             href="/admin/photos"
             className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-full border border-neutral-300 px-3.5 py-1.5 text-xs font-medium text-neutral-600 transition-all duration-300 hover:-translate-y-0.5 hover:border-neutral-900 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-100 dark:hover:text-neutral-100"
@@ -327,7 +368,7 @@ const PhotoGallery: React.FC = () => {
           </div>
         ) : null}
 
-        {!isLoading && !error && tagFilteredPhotos.length === 0 ? (
+        {!isLoading && !error && visiblePhotos.length === 0 ? (
           <div className="py-16 text-center text-sm text-neutral-500 dark:text-neutral-400">
             {photos.length === 0
               ? "还没有作品。前往 /admin/photos 上传照片即可开始。"
@@ -335,12 +376,12 @@ const PhotoGallery: React.FC = () => {
           </div>
         ) : null}
 
-        {!isLoading && tagFilteredPhotos.length > 0 ? (
+        {!isLoading && visiblePhotos.length > 0 ? (
           <div
             aria-live="polite"
             className="grid grid-cols-1 gap-7 sm:gap-8 md:grid-cols-2 xl:grid-cols-3"
           >
-            {tagFilteredPhotos.map((photo, photoIndex) => {
+            {visiblePhotos.map((photo, photoIndex) => {
               const order = photoIndex + 1;
               const exifLine = [
                 photo.meta?.camera,
@@ -448,7 +489,7 @@ const PhotoGallery: React.FC = () => {
             </button>
           ) : null}
 
-          {selectedIndex !== null && selectedIndex < tagFilteredPhotos.length - 1 ? (
+          {selectedIndex !== null && selectedIndex < visiblePhotos.length - 1 ? (
             <button
               type="button"
               onClick={(event) => {

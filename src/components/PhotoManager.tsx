@@ -4,6 +4,7 @@ type PhotoMeta = {
   camera?: string;
   title?: string;
   description?: string;
+  featured?: boolean;
   tags?: string[];
   takenAt?: string;
 };
@@ -37,6 +38,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
   const [editTags, setEditTags] = useState<string[]>([]);
   const [editTitle, setEditTitle] = useState("");
   const [editDescription, setEditDescription] = useState("");
+  const [editFeatured, setEditFeatured] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -94,7 +96,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
         const response = await fetch("/api/photos-upload", {
           method: "PATCH",
           headers: { "Content-Type": "application/json", "x-admin-password": password },
-          body: JSON.stringify({ action: "update-photo", key, tags: editTags, title: editTitle, description: editDescription }),
+          body: JSON.stringify({ action: "update-photo", key, tags: editTags, title: editTitle, description: editDescription, featured: editFeatured }),
         });
         const data = await response.json().catch(() => null);
         if (!response.ok) {
@@ -102,7 +104,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
         }
         setEditingKey(null);
       }, "照片信息已更新"),
-    [password, editTags, editTitle, editDescription, runAction],
+    [password, editTags, editTitle, editDescription, editFeatured, runAction],
   );
 
   const deletePhoto = useCallback(
@@ -126,6 +128,7 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
     setEditTags(photo.meta?.tags ?? []);
     setEditTitle(photo.meta?.title ?? "");
     setEditDescription(photo.meta?.description ?? "");
+    setEditFeatured(photo.meta?.featured === true);
     setTagDraft("");
   };
 
@@ -328,6 +331,15 @@ const PhotoManager: React.FC<{ password: string }> = ({ password }) => {
                       placeholder="输入标签，回车添加"
                     />
                   </div>
+                  <label className="flex cursor-pointer items-center gap-2.5 text-sm text-neutral-700 dark:text-neutral-300">
+                    <input
+                      type="checkbox"
+                      checked={editFeatured}
+                      onChange={(event) => setEditFeatured(event.target.checked)}
+                      className="h-4 w-4 accent-[var(--site-ink)]"
+                    />
+                    设为精选作品（显示在相册页「精选」栏）
+                  </label>
                   <div className="flex gap-2">
                     <button
                       type="button"
