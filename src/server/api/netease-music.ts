@@ -36,6 +36,46 @@ type PlaylistSong = {
   artists?: Array<{ name: string }>;
   album?: { name: string; picUrl?: string };
   duration?: number;
+  fee?: number;
+};
+
+// 批量解析歌曲播放直链（匿名接口；VIP/无版权歌曲 url 为 null）
+const resolvePlayUrls = async (songIds: number[]): Promise<Record<number, string>> => {
+  if (songIds.length === 0) {
+    return {};
+  }
+
+  try {
+    const idsParam = encodeURIComponent(`[${songIds.join(",")}]`);
+    const response = await fetch(
+      `https://music.163.com/api/song/enhance/player/url?ids=${idsParam}&br=128000`,
+      {
+        headers: {
+          "User-Agent": MUSIC_UA,
+          Referer: MUSIC_REFERER,
+          Cookie: "os=pc; appver=2.10.13",
+        },
+      },
+    );
+
+    if (!response.ok) {
+      return {};
+    }
+
+    const data = (await response.json()) as {
+      data?: Array<{ id: number; url: string | null; code: number }>;
+    };
+
+    const urls: Record<number, string> = {};
+    for (const item of data.data ?? []) {
+      if (item.url) {
+        urls[item.id] = item.url.replace(/^http:/, "https:");
+      }
+    }
+    return urls;
+  } catch {
+    return {};
+  }
 };
 
 export const GET = async ({ request }: { request: Request }) => {
@@ -73,13 +113,17 @@ export const GET = async ({ request }: { request: Request }) => {
             };
           };
 
-          const tracks = (detail.result?.tracks ?? []).slice(0, 10).map((song) => ({
+          const rawTracks = (detail.result?.tracks ?? []).slice(0, 10);
+          const playUrls = await resolvePlayUrls(rawTracks.map((song) => song.id));
+
+          const tracks = rawTracks.map((song) => ({
             id: song.id,
             name: song.name,
             artist: (song.artists ?? []).map((artist) => artist.name).join(" / "),
             album: song.album?.name ?? "",
             cover: song.album?.picUrl?.replace(/^http:/, "https:") ?? "",
             durationMs: song.duration ?? 0,
+            playUrl: playUrls[song.id] ?? null,
           }));
 
           return {

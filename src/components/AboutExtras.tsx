@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const CAREER_START = "2024-10-01";
 const CAREER_END = "2063-04-06";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/* ---------------- 工龄进度条 ---------------- */
 
 const CareerProgress: React.FC = () => {
   const [now, setNow] = useState<number>(() => Date.now());
@@ -20,30 +22,63 @@ const CareerProgress: React.FC = () => {
     const elapsedDays = Math.max(0, Math.round((now - start) / DAY_MS));
     const percent = Math.min(100, (elapsedDays / totalDays) * 100);
     const remainDays = Math.max(0, totalDays - elapsedDays);
-    return { totalDays, elapsedDays, percent, remainDays };
+    const remainYears = Math.floor(remainDays / 365);
+    const remainRestDays = remainDays - remainYears * 365;
+    return { totalDays, elapsedDays, percent, remainDays, remainYears, remainRestDays };
   }, [now]);
 
   const startYear = CAREER_START.slice(0, 4);
   const endYear = CAREER_END.slice(0, 4);
 
+  // 进度条上的年份刻度
+  const ticks = useMemo(() => {
+    const list: Array<{ year: string; percent: number }> = [];
+    for (let year = Number(startYear); year <= Number(endYear); year += 5) {
+      const tickTime = new Date(`${year}-01-01T00:00:00`).getTime();
+      const percent = ((tickTime - new Date(`${CAREER_START}T00:00:00`).getTime()) / (stats.totalDays * DAY_MS)) * 100;
+      if (percent >= 0 && percent <= 100) {
+        list.push({ year: String(year), percent });
+      }
+    }
+    return list;
+  }, [stats.totalDays, startYear, endYear]);
+
   return (
     <div className="career-progress">
       <div className="career-progress-bar" role="progressbar" aria-valuenow={Number(stats.percent.toFixed(1))} aria-valuemin={0} aria-valuemax={100}>
-        <div className="career-progress-fill" style={{ width: `${Math.max(0.5, stats.percent).toFixed(2)}%` }} />
+        <div className="career-progress-fill" style={{ width: `${Math.max(0.8, stats.percent).toFixed(2)}%` }}>
+          <span className="career-progress-marker" style={{ left: "100%" }} />
+        </div>
+        {ticks.map((tick) => (
+          <span key={tick.year} className="career-progress-tick" style={{ left: `${tick.percent}%` }}>
+            <span className="career-progress-tick-label">{tick.year}</span>
+          </span>
+        ))}
       </div>
-      <div className="career-progress-meta">
-        <span className="career-progress-endpoint">{startYear} 入职</span>
-        <span className="career-progress-percent">{stats.percent.toFixed(2)}%</span>
-        <span className="career-progress-endpoint">{endYear} 退休</span>
+
+      <div className="career-progress-stats">
+        <div className="career-progress-stat">
+          <p className="career-progress-stat-value">{stats.percent.toFixed(2)}%</p>
+          <p className="career-progress-stat-label">生涯进度</p>
+        </div>
+        <div className="career-progress-stat">
+          <p className="career-progress-stat-value">{stats.elapsedDays.toLocaleString("zh-CN")}</p>
+          <p className="career-progress-stat-label">已工作天数</p>
+        </div>
+        <div className="career-progress-stat">
+          <p className="career-progress-stat-value">{stats.remainYears} 年 {stats.remainRestDays} 天</p>
+          <p className="career-progress-stat-label">距退休剩余</p>
+        </div>
       </div>
+
       <p className="career-progress-detail">
-        已工作 <strong>{stats.elapsedDays.toLocaleString("zh-CN")}</strong> 天
-        · 全程 <strong>{stats.totalDays.toLocaleString("zh-CN")}</strong> 天
-        · 距退休还有 <strong>{stats.remainDays.toLocaleString("zh-CN")}</strong> 天
+        {startYear} 年 10 月入职 · {endYear} 年 4 月退休 · 全程 {stats.totalDays.toLocaleString("zh-CN")} 天
       </p>
     </div>
   );
 };
+
+/* ---------------- 年度听歌报告（含播放器） ---------------- */
 
 type PlaylistSong = {
   id: number;
@@ -52,6 +87,7 @@ type PlaylistSong = {
   album: string;
   cover: string;
   durationMs: number;
+  playUrl: string | null;
 };
 
 type Playlist = {
@@ -79,6 +115,12 @@ const MusicReport: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [activePlaylistId, setActivePlaylistId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // 播放器状态
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [playingId, setPlayingId] = useState<number | null>(null);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [totalTime, setTotalTime] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -118,12 +160,55 @@ const MusicReport: React.FC = () => {
 
   const activePlaylist = data?.playlists.find((playlist) => playlist.id === activePlaylistId) ?? data?.playlists[0] ?? null;
 
+  const stopPlayback = useCallback(() => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+    setPlayingId(null);
+    setCurrentTime(0);
+    setTotalTime(0);
+  }, []);
+
+  const togglePlay = useCallback(
+    (song: PlaylistSong) => {
+      const audio = audioRef.current;
+      if (!audio) {
+        return;
+      }
+
+      if (playingId === song.id) {
+        audio.pause();
+        setPlayingId(null);
+        return;
+      }
+
+      if (!song.playUrl) {
+        return;
+      }
+
+      audio.src = song.playUrl;
+      audio.play().then(() => setPlayingId(song.id)).catch(() => setPlayingId(null));
+    },
+    [playingId],
+  );
+
+  const switchPlaylist = useCallback(
+    (playlistId: number) => {
+      stopPlayback();
+      setActivePlaylistId(playlistId);
+    },
+    [stopPlayback],
+  );
+
   if (loading) {
     return <p className="music-report-status">正在从网易云音乐加载...</p>;
   }
 
   if (error) {
-    return <p className="music-report-status">{error}（需在 Vercel 配置 NETEASE_UID 环境变量）</p>;
+    return <p className="music-report-status">{error}</p>;
   }
 
   if (!data || data.playlists.length === 0) {
@@ -132,12 +217,21 @@ const MusicReport: React.FC = () => {
 
   return (
     <div className="music-report">
+      {/* 播放器实例（隐藏，仅出声） */}
+      <audio
+        ref={audioRef}
+        onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+        onLoadedMetadata={(event) => setTotalTime(event.currentTarget.duration || 0)}
+        onEnded={() => setPlayingId(null)}
+        onError={() => setPlayingId(null)}
+      />
+
       <div className="music-report-tabs">
         {data.playlists.map((playlist) => (
           <button
             key={playlist.id}
             type="button"
-            onClick={() => setActivePlaylistId(playlist.id)}
+            onClick={() => switchPlaylist(playlist.id)}
             className={`music-report-tab ${playlist.id === activePlaylistId ? "active" : ""}`}
           >
             {playlist.name}
@@ -157,20 +251,65 @@ const MusicReport: React.FC = () => {
           </div>
 
           <ol className="music-report-songs">
-            {activePlaylist.songs.map((song, index) => (
-              <li key={song.id} className="music-report-song">
-                <span className="music-report-song-index">{String(index + 1).padStart(2, "0")}</span>
-                <div className="music-report-song-info">
-                  <p className="music-report-song-name">{song.name}</p>
-                  <p className="music-report-song-artist">
-                    {song.artist}
-                    {song.album ? ` · ${song.album}` : ""}
-                  </p>
-                </div>
-                <span className="music-report-song-duration">{formatDuration(song.durationMs)}</span>
-              </li>
-            ))}
+            {activePlaylist.songs.map((song, index) => {
+              const isCurrent = playingId === song.id;
+              const playable = Boolean(song.playUrl);
+
+              return (
+                <li
+                  key={song.id}
+                  className={`music-report-song ${isCurrent ? "current" : ""} ${playable ? "playable" : ""}`}
+                >
+                  <button
+                    type="button"
+                    className="music-report-song-play"
+                    onClick={() => togglePlay(song)}
+                    disabled={!playable}
+                    aria-label={isCurrent ? `暂停 ${song.name}` : `播放 ${song.name}`}
+                  >
+                    {isCurrent ? (
+                      <svg viewBox="0 0 24 24" fill="currentColor" className="music-report-song-icon" aria-hidden="true">
+                        <rect x="6" y="5" width="4" height="14" rx="1" />
+                        <rect x="14" y="5" width="4" height="14" rx="1" />
+                      </svg>
+                    ) : (
+                      <svg viewBox="0 0 24 24" fill="currentColor" className="music-report-song-icon" aria-hidden="true">
+                        <path d="M8 5.14v13.72a1 1 0 0 0 1.5.86l11-6.86a1 1 0 0 0 0-1.72l-11-6.86A1 1 0 0 0 8 5.14Z" />
+                      </svg>
+                    )}
+                  </button>
+
+                  <span className="music-report-song-index">{String(index + 1).padStart(2, "0")}</span>
+
+                  <div className="music-report-song-info">
+                    <p className="music-report-song-name">{song.name}</p>
+                    <p className="music-report-song-artist">
+                      {song.artist}
+                      {song.album ? ` · ${song.album}` : ""}
+                    </p>
+                    {isCurrent ? (
+                      <div className="music-report-song-progress">
+                        <div
+                          className="music-report-song-progress-fill"
+                          style={{ width: totalTime > 0 ? `${(currentTime / totalTime) * 100}%` : "0%" }}
+                        />
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <span className="music-report-song-duration">
+                    {isCurrent && totalTime > 0
+                      ? `${formatDuration(currentTime * 1000)} / ${formatDuration(totalTime * 1000)}`
+                      : playable
+                        ? formatDuration(song.durationMs)
+                        : "不可播放"}
+                  </span>
+                </li>
+              );
+            })}
           </ol>
+
+          <p className="music-report-note">试听为 128kbps 试音品质 · VIP 歌曲不可在线播放</p>
         </div>
       ) : null}
     </div>
