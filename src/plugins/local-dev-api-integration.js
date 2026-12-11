@@ -7,6 +7,7 @@ export const DEV_API_ROUTE_MODULES = {
   "/api/google-photos": "/src/server/api/google-photos.ts",
   "/api/photos-list": "/src/server/api/photos-list.ts",
   "/api/photos-upload": "/src/server/api/photos-upload.ts",
+  "/api/netease-music": "/src/server/api/netease-music.ts",
 };
 
 function toHeaders(input = {}) {

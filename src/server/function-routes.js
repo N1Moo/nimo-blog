@@ -29,4 +29,9 @@ export const FUNCTION_ROUTES = [
     handlerModule: "src/server/api/photos-upload",
     methods: ["POST", "DELETE", "PATCH"],
   },
+  {
+    route: "netease-music",
+    handlerModule: "src/server/api/netease-music",
+    methods: ["GET"],
+  },
 ];
