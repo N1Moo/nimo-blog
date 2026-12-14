@@ -39,6 +39,38 @@ type PlaylistSong = {
   fee?: number;
 };
 
+// 歌曲详情批量补拉（大歌单分页时用 trackIds 补 tracks）
+const fetchSongDetails = async (songIds: number[]): Promise<PlaylistSong[]> => {
+  if (songIds.length === 0) {
+    return [];
+  }
+
+  try {
+    const idsParam = encodeURIComponent(`[${songIds.join(",")}]`);
+    const data = (await neteaseFetch(`/api/song/detail?ids=${idsParam}`)) as {
+      songs?: Array<{
+        id: number;
+        name: string;
+        artists?: Array<{ name: string }>;
+        album?: { name: string; picUrl?: string };
+        duration?: number;
+        fee?: number;
+      }>;
+    };
+
+    return (data.songs ?? []).map((song) => ({
+      id: song.id,
+      name: song.name,
+      artists: song.artists,
+      album: song.album,
+      duration: song.duration,
+      fee: song.fee,
+    }));
+  } catch {
+    return [];
+  }
+};
+
 // 批量解析歌曲播放直链（匿名接口；VIP/无版权歌曲 url 为 null）
 const resolvePlayUrls = async (songIds: number[]): Promise<Record<number, string>> => {
   if (songIds.length === 0) {
@@ -96,13 +128,14 @@ export const GET = async ({ request }: { request: Request }) => {
   }
 
   try {
-    // 1. 用户的公开歌单列表（官方接口按创建时间倒序，取前 3 个）
-    const listData = (await neteaseFetch(`/api/user/playlist?uid=${requestedUid}&limit=3&offset=0`)) as {
+    // 1. 用户全部公开歌单（官方按创建时间倒序，第一个通常是「xxx喜欢的音乐」）
+    const listData = (await neteaseFetch(`/api/user/playlist?uid=${requestedUid}&limit=10&offset=0`)) as {
       playlist?: NetEasePlaylistBrief[];
     };
-    const playlists = (listData.playlist ?? []).slice(0, 3);
+    const playlists = (listData.playlist ?? []).slice(0, 6);
 
     // 2. 并发拉取每个歌单的前 10 首歌
+    //    「喜欢的音乐」等大歌单的 detail 接口只返回部分 tracks，需按 trackIds 二次补拉
     const detailed = await Promise.all(
       playlists.map(async (playlist) => {
         try {
@@ -113,10 +146,26 @@ export const GET = async ({ request }: { request: Request }) => {
             };
           };
 
-          const rawTracks = (detail.result?.tracks ?? []).slice(0, 10);
-          const playUrls = await resolvePlayUrls(rawTracks.map((song) => song.id));
+          let rawTracks = detail.result?.tracks ?? [];
 
-          const tracks = rawTracks.map((song) => ({
+          // tracks 数量少于 trackIds 时（大歌单分页限制），按前 10 个 trackIds 用歌曲详情接口补拉
+          const wantedIds = (detail.result?.trackIds ?? []).slice(0, 10).map((item) => item.id);
+          if (rawTracks.length < Math.min(10, wantedIds.length)) {
+            const haveIds = new Set(rawTracks.map((song) => song.id));
+            const missingIds = wantedIds.filter((id) => !haveIds.has(id));
+            if (missingIds.length > 0) {
+              const filled = await fetchSongDetails(missingIds);
+              rawTracks = [...rawTracks, ...filled].slice(0, 10);
+            }
+          }
+
+          const orderedIds = wantedIds.length > 0 ? wantedIds : rawTracks.map((song) => song.id);
+          const byId = new Map(rawTracks.map((song) => [song.id, song]));
+          const ordered = orderedIds.map((id) => byId.get(id)).filter((song): song is PlaylistSong => Boolean(song)).slice(0, 10);
+
+          const playUrls = await resolvePlayUrls(ordered.map((song) => song.id));
+
+          const tracks = ordered.map((song) => ({
             id: song.id,
             name: song.name,
             artist: (song.artists ?? []).map((artist) => artist.name).join(" / "),

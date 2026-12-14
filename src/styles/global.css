@@ -466,53 +466,56 @@ html[data-theme="dark"],
 /* 工龄进度条 */
 .career-progress-bar {
   position: relative;
-  height: 12px;
+  height: 8px;
   border-radius: 999px;
   background: color-mix(in oklab, var(--site-ink) 10%, transparent);
-  overflow: visible;
-  margin-bottom: 1.4rem;
+  overflow: hidden;
+  margin: 2.2rem 0 0.4rem;
 }
 
 .career-progress-fill {
-  position: relative;
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, color-mix(in oklab, var(--site-ink) 40%, transparent), var(--site-ink));
   transition: width 1s cubic-bezier(0.22, 1, 0.36, 1);
-  overflow: visible;
 }
 
 .career-progress-marker {
   position: absolute;
-  right: -5px;
   top: 50%;
-  width: 12px;
-  height: 12px;
-  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
   border-radius: 999px;
   background: var(--site-bg);
   border: 3px solid var(--site-ink);
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--site-ink) 14%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--site-ink) 12%, transparent);
+  pointer-events: none;
 }
 
 .career-progress-tick {
   position: absolute;
-  top: -14px;
-  bottom: -14px;
+  top: 0;
+  bottom: 0;
   width: 1px;
-  background: color-mix(in oklab, var(--site-ink) 14%, transparent);
+  background: color-mix(in oklab, var(--site-bg) 70%, transparent);
   pointer-events: none;
+}
+
+.career-progress-tick-labels {
+  position: relative;
+  height: 1rem;
+  margin-bottom: 1.6rem;
 }
 
 .career-progress-tick-label {
   position: absolute;
-  top: -14px;
-  left: 50%;
   transform: translateX(-50%);
   color: var(--site-muted);
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  opacity: 0.75;
 }
 
 .career-progress-stats {

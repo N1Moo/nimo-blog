@@ -46,12 +46,16 @@ const CareerProgress: React.FC = () => {
   return (
     <div className="career-progress">
       <div className="career-progress-bar" role="progressbar" aria-valuenow={Number(stats.percent.toFixed(1))} aria-valuemin={0} aria-valuemax={100}>
-        <div className="career-progress-fill" style={{ width: `${Math.max(0.8, stats.percent).toFixed(2)}%` }}>
-          <span className="career-progress-marker" style={{ left: "100%" }} />
-        </div>
+        <div className="career-progress-fill" style={{ width: `${Math.max(0.8, stats.percent).toFixed(2)}%` }} />
+        <span className="career-progress-marker" style={{ left: `${Math.max(0.8, stats.percent).toFixed(2)}%` }} />
         {ticks.map((tick) => (
-          <span key={tick.year} className="career-progress-tick" style={{ left: `${tick.percent}%` }}>
-            <span className="career-progress-tick-label">{tick.year}</span>
+          <span key={tick.year} className="career-progress-tick" style={{ left: `${tick.percent}%` }} />
+        ))}
+      </div>
+      <div className="career-progress-tick-labels">
+        {ticks.map((tick) => (
+          <span key={tick.year} className="career-progress-tick-label" style={{ left: `${tick.percent}%` }}>
+            {tick.year}
           </span>
         ))}
       </div>
