@@ -45,13 +45,40 @@ const buildSignBase = (params: Record<string, string>) => {
   return keys.map((key) => `${key}=${params[key]}`).join("&");
 };
 
+// PEM 规范化：容忍 Vercel 环境变量粘贴时的常见问题
+// （字面 \n 转义、CRLF、缺失 BEGIN/END 行、多余空白行、BOM）
+const normalizePem = (raw: string): string => {
+  let pem = raw
+    .replace(/^\uFEFF/, "")
+    .replace(/\\n/g, "\n")
+    .replace(/\r\n?/g, "\n")
+    .trim();
+
+  // 缺头行时自动补齐（用户可能只粘贴了 base64 主体）
+  if (!pem.includes("-----BEGIN")) {
+    const body = pem.replace(/\s+/g, "");
+    pem = `-----BEGIN PRIVATE KEY-----\n${body.replace(/(.{64})/g, "$1\n").trim()}\n-----END PRIVATE KEY-----`;
+  }
+
+  // 统一为 64 字符每行的标准 PEM
+  const headerMatch = pem.match(/-----BEGIN ([A-Z ]+)-----/);
+  const footerMatch = pem.match(/-----END ([A-Z ]+)-----/);
+  if (headerMatch && footerMatch) {
+    const header = pem.slice(pem.indexOf(headerMatch[0]) + headerMatch[0].length, pem.indexOf(footerMatch[0]));
+    const body = header.replace(/\s+/g, "").replace(/(.{64})/g, "$1\n").trim();
+    pem = `${headerMatch[0]}\n${body}\n${footerMatch[0]}`;
+  }
+
+  return pem;
+};
+
 const signParams = async (params: Record<string, string>) => {
   const base = buildSignBase(params);
   const createSign = await getCreateSign();
   const signer = createSign("RSA-SHA256");
   signer.update(base, "utf8");
   // 环境变量里 \n 转义成真实换行；PKCS#8 与 PKCS#1 头 Node 都能直接解析
-  const pem = PRIVATE_KEY().replace(/\\n/g, "\n").trim();
+  const pem = normalizePem(PRIVATE_KEY());
   return signer.sign(pem, "base64");
 };
 
