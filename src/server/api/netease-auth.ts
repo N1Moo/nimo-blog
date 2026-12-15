@@ -152,11 +152,7 @@ export const DELETE = async ({ request }: { request: Request }) => {
 // PATCH：获取 VIP 完整播放直链（用登录 cookie 调 weapi 取链，失败回退匿名试听）
 export const PATCH = async ({ request }: { request: Request }) => {
   const log = createServerRequestLog("api.netease-auth-play", request, {});
-
-  if (!verifyAdmin(request)) {
-    log.respond(401, { reason: "unauthorized" });
-    return unauthorized();
-  }
+  // VIP 取链不校验管理密码：只用服务端存储的登录 cookie，对访客开放试听升级（简单限流防滥用）
 
   let body: { songIds?: number[] };
   try {
