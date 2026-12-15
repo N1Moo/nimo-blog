@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import exifr from "exifr";
 
 type UploadResult = {
@@ -73,6 +73,11 @@ const extractExifLocal = async (file: File) => {
 
 const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
   const [series, setSeries] = useState("");
+  const [neteaseBound, setNeteaseBound] = useState<boolean | null>(null);
+  const [neteaseNickname, setNeteaseNickname] = useState<string | null>(null);
+  const [qrCodeUrl, setQrCodeUrl] = useState<string | null>(null);
+  const [qrStatus, setQrStatus] = useState<string | null>(null);
+  const [linking, setLinking] = useState(false);
   const [tagDraft, setTagDraft] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [files, setFiles] = useState<File[]>([]);
@@ -95,6 +100,86 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
   const removeTag = useCallback((tag: string) => {
     setTags((current) => current.filter((item) => item !== tag));
   }, []);
+
+  // 网易云账号绑定：查状态 → 出二维码 → 轮询
+  const loadNeteaseStatus = useCallback(async () => {
+    try {
+      const response = await fetch("/api/netease-auth", {
+        headers: { "x-admin-password": password },
+      });
+      if (!response.ok) {
+        setNeteaseBound(null);
+        return;
+      }
+      const data = await response.json();
+      setNeteaseBound(Boolean(data.bound));
+      setNeteaseNickname(data.nickname ?? null);
+    } catch {
+      setNeteaseBound(null);
+    }
+  }, [password]);
+
+  useEffect(() => {
+    if (password) {
+      loadNeteaseStatus();
+    }
+  }, [password, loadNeteaseStatus]);
+
+  const startNeteaseLink = useCallback(async () => {
+    setLinking(true);
+    setQrStatus(null);
+    try {
+      const response = await fetch("/api/netease-auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-admin-password": password },
+        body: JSON.stringify({ action: "qrcode" }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data?.error || "获取二维码失败");
+      }
+      setQrCodeUrl(data.qrCodeUrl);
+      setQrStatus("等待扫码");
+
+      // 轮询授权状态
+      const pollTimer = window.setInterval(async () => {
+        const pollResponse = await fetch("/api/netease-auth", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-admin-password": password },
+          body: JSON.stringify({ action: "poll", uniKey: data.uniKey }),
+        });
+        const pollData = await pollResponse.json();
+
+        if (pollData.status === 803) {
+          window.clearInterval(pollTimer);
+          setQrCodeUrl(null);
+          setQrStatus(null);
+          setNeteaseBound(true);
+          setNeteaseNickname(pollData.nickname ?? null);
+          setLinking(false);
+        } else if (pollData.status === 802) {
+          setQrStatus("授权中...");
+        } else if (pollData.status === 800 || pollData.status === 804) {
+          window.clearInterval(pollTimer);
+          setQrCodeUrl(null);
+          setQrStatus("二维码已过期，请重试");
+          setLinking(false);
+        }
+      }, 2500);
+    } catch (linkError) {
+      setQrStatus(linkError instanceof Error ? linkError.message : "绑定失败");
+      setLinking(false);
+    }
+  }, [password]);
+
+  const unbindNetease = useCallback(async () => {
+    await fetch("/api/netease-auth", {
+      method: "DELETE",
+      headers: { "x-admin-password": password },
+    });
+    setNeteaseBound(false);
+    setNeteaseNickname(null);
+  }, [password]);
 
   const addFiles = useCallback((incoming: FileList | null) => {
     if (!incoming) {
@@ -269,6 +354,48 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
               placeholder={tags.length === 0 ? "例如：人像 / 樱花 / 夜景" : "继续添加..."}
             />
           </div>
+        </div>
+
+        <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-neutral-700 dark:text-neutral-300">网易云音乐账号</p>
+              <p className="mt-0.5 truncate text-xs text-neutral-400 dark:text-neutral-500">
+                {neteaseBound === null
+                  ? "状态未知"
+                  : neteaseBound
+                    ? `已绑定${neteaseNickname ? `：${neteaseNickname}` : ""} · VIP 歌曲可完整播放`
+                    : "未绑定 · 绑定后 VIP 歌曲可完整播放"}
+              </p>
+            </div>
+            {neteaseBound ? (
+              <button
+                type="button"
+                onClick={unbindNetease}
+                className="shrink-0 text-xs text-red-500 transition hover:text-red-700"
+              >
+                解绑
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={startNeteaseLink}
+                disabled={linking}
+                className="shrink-0 rounded-full border border-neutral-300 px-3 py-1.5 text-xs text-neutral-600 transition hover:border-neutral-900 hover:text-neutral-900 disabled:opacity-40 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-100 dark:hover:text-neutral-100"
+              >
+                {linking ? "绑定中..." : "扫码绑定"}
+              </button>
+            )}
+          </div>
+
+          {qrCodeUrl ? (
+            <div className="mt-3 grid justify-items-center gap-2">
+              <img src={qrCodeUrl} alt="网易云音乐登录二维码" className="h-44 w-44 rounded-lg bg-white object-contain p-2" />
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">{qrStatus ?? "用网易云音乐 App 扫码授权"}</p>
+            </div>
+          ) : qrStatus ? (
+            <p className="mt-2 text-xs text-amber-600 dark:text-amber-300">{qrStatus}</p>
+          ) : null}
         </div>
 
         <div

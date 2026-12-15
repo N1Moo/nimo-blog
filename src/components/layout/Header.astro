@@ -193,6 +193,37 @@ const hasActiveNavItem = activeItem || activeGroupId || activeSubItem ? true : f
           
           <!-- 使用自定义主题切换组件 -->
           <div class="header-actions flex items-center">
+            <div class="admin-toggle relative" data-admin-toggle>
+              <button
+                type="button"
+                id="admin-toggle-button"
+                class={iconButtonClass}
+                aria-label="管理员解锁"
+                aria-haspopup="dialog"
+              ></button>
+              <div
+                id="admin-toggle-panel"
+                hidden
+                class="admin-toggle-panel absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border border-neutral-200 bg-white p-4 shadow-lg dark:border-neutral-800 dark:bg-neutral-900"
+              >
+                <p class="mb-2 text-xs font-medium text-neutral-600 dark:text-neutral-300">管理员解锁</p>
+                <input
+                  id="admin-toggle-input"
+                  type="password"
+                  placeholder="管理密码"
+                  autocomplete="current-password"
+                  class="w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none transition focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:focus:border-neutral-300"
+                />
+                <button
+                  id="admin-toggle-submit"
+                  type="button"
+                  class="mt-2 w-full rounded-full bg-neutral-900 py-2 text-xs font-semibold text-white transition hover:bg-neutral-700 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-300"
+                >
+                  解锁并进入管理
+                </button>
+                <p id="admin-toggle-error" hidden class="mt-2 text-xs text-red-500"></p>
+              </div>
+            </div>
             <button
               type="button"
               class={iconButtonClass}
@@ -412,6 +443,19 @@ const hasActiveNavItem = activeItem || activeGroupId || activeSubItem ? true : f
 
   <GlobalGraphLauncher />
 </header>
+
+<style>
+  .admin-toggle-panel {
+    color-scheme: inherit;
+  }
+  .admin-toggle-unlocked {
+    color: var(--site-ink);
+  }
+</style>
+
+<script>
+  import "@/components/admin-toggle/AdminToggle";
+</script>
 
 <script>
 // 导航逻辑

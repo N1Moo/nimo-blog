@@ -109,6 +109,42 @@ type MusicResponse = {
   message?: string;
 };
 
+// 尝试用管理员绑定的网易云账号升级为官方完整播放直链（VIP 歌可播）；失败静默回退试听
+const upgradePlayUrls = async (playlists: Playlist[], adminPassword: string | null): Promise<Playlist[]> => {
+  if (!adminPassword) {
+    return playlists;
+  }
+
+  try {
+    const allSongs = playlists.flatMap((playlist) => playlist.songs.filter((song) => song.playUrl));
+    const songIds = [...new Set(allSongs.map((song) => song.id))];
+    if (songIds.length === 0) {
+      return playlists;
+    }
+
+    const response = await fetch("/api/netease-auth", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", "x-admin-password": adminPassword },
+      body: JSON.stringify({ songIds }),
+    });
+    const data = await response.json().catch(() => null) as { urls?: Record<string, string> } | null;
+
+    if (!data?.urls || Object.keys(data.urls).length === 0) {
+      return playlists;
+    }
+
+    return playlists.map((playlist) => ({
+      ...playlist,
+      songs: playlist.songs.map((song) => ({
+        ...song,
+        playUrl: data.urls?.[String(song.id)] ?? song.playUrl,
+      })),
+    }));
+  } catch {
+    return playlists;
+  }
+};
+
 const formatDuration = (ms: number) => {
   const total = Math.floor(ms / 1000);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
@@ -119,6 +155,16 @@ const MusicReport: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [activePlaylistId, setActivePlaylistId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
+  const [upgraded, setUpgraded] = useState(false);
+
+  // 管理密码来自本标签页会话（已绑定账号时由管理页传入不可行，这里读 sessionStorage）
+  const adminPassword = useMemo(() => {
+    try {
+      return sessionStorage.getItem("photos-admin-password");
+    } catch {
+      return null;
+    }
+  }, []);
 
   // 播放器状态
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -144,12 +190,22 @@ const MusicReport: React.FC = () => {
 
         setData(json);
         setActivePlaylistId(json.playlists[0]?.id ?? null);
+        setLoading(false);
+
+        // 异步升级播放直链（不阻塞首屏）
+        upgradePlayUrls(json.playlists, adminPassword).then((upgradedPlaylists) => {
+          if (cancelled) {
+            return;
+          }
+          setUpgraded(true);
+          setData((current) => (current ? { ...current, playlists: upgradedPlaylists } : current));
+        });
       } catch (loadError) {
         if (!cancelled) {
           setError(loadError instanceof Error ? loadError.message : "听歌数据加载失败");
         }
       } finally {
-        if (!cancelled) {
+        if (!cancelled && !upgraded) {
           setLoading(false);
         }
       }

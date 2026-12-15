@@ -54,3 +54,5 @@ diorama-checks/
 .env
 .edgeone/*
 .tef_dist/*
+.netease-key.pem
+*.pem

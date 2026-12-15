@@ -8,6 +8,7 @@ export const DEV_API_ROUTE_MODULES = {
   "/api/photos-list": "/src/server/api/photos-list.ts",
   "/api/photos-upload": "/src/server/api/photos-upload.ts",
   "/api/netease-music": "/src/server/api/netease-music.ts",
+  "/api/netease-auth": "/src/server/api/netease-auth.ts",
 };
 
 function toHeaders(input = {}) {
