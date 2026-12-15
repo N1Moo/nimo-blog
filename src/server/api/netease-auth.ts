@@ -1,13 +1,6 @@
 import { readEnv } from "../../lib/server/env.js";
 import { createServerRequestLog } from "../../lib/server/request-log.js";
-import {
-  isOpenApiConfigured,
-  getLoginQrcode,
-  pollLoginQrcode,
-  readTokenRecord,
-  writeTokenRecord,
-  getOfficialPlayUrls,
-} from "../../lib/server/netease-openapi.js";
+import { getLoginQrcode, pollLoginQrcode } from "../../lib/server/netease-login.js";
 
 const ADMIN_PASSWORD = (): string => readEnv("PHOTOS_ADMIN_PASSWORD");
 
@@ -31,29 +24,20 @@ export const GET = async ({ request }: { request: Request }) => {
     return unauthorized();
   }
 
-  if (!isOpenApiConfigured()) {
-    log.respond(400, { reason: "openapi_not_configured" });
-    return new Response(
-      JSON.stringify({ error: "未配置 NETEASE_APP_ID / NETEASE_PRIVATE_KEY 环境变量" }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
-    );
-  }
-
-  const record = await readTokenRecord();
+  const { readNeteaseCookie } = await import("../../lib/server/netease-login.js");
+  const record = await readNeteaseCookie();
 
   log.respond(200, { reason: "auth_status", bound: Boolean(record) });
   return new Response(
     JSON.stringify({
       bound: Boolean(record),
-      userId: record?.userId ?? null,
       nickname: record?.nickname ?? null,
-      expiresAt: record?.expiresAt ?? null,
     }),
     { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } },
   );
 };
 
-// POST：扫码流程动作
+// POST：扫码流程（qrcode 出码 / poll 轮询）
 export const POST = async ({ request }: { request: Request }) => {
   const log = createServerRequestLog("api.netease-auth", request, {});
 
@@ -62,15 +46,7 @@ export const POST = async ({ request }: { request: Request }) => {
     return unauthorized();
   }
 
-  if (!isOpenApiConfigured()) {
-    log.respond(400, { reason: "openapi_not_configured" });
-    return new Response(
-      JSON.stringify({ error: "未配置 NETEASE_APP_ID / NETEASE_PRIVATE_KEY 环境变量" }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
-    );
-  }
-
-  let body: { action?: "qrcode" | "poll" | "complete" };
+  let body: { action?: "qrcode" | "poll"; uniKey?: string };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -91,7 +67,7 @@ export const POST = async ({ request }: { request: Request }) => {
     }
 
     if (body.action === "poll") {
-      const uniKey = String((body as { uniKey?: string }).uniKey ?? "");
+      const uniKey = String(body.uniKey ?? "");
       if (!uniKey) {
         return new Response(JSON.stringify({ error: "缺少 uniKey" }), {
           status: 400,
@@ -101,29 +77,36 @@ export const POST = async ({ request }: { request: Request }) => {
 
       const result = await pollLoginQrcode(uniKey);
 
-      // 授权成功：取用户信息拿 userId/nickname 并落盘
-      if (result.status === 803 && result.accessToken && result.refreshToken) {
-        const { openApiCall } = await import("../../lib/server/netease-openapi.js");
-        const profile = (await openApiCall("/openapi/music/basic/user/profile/get/v2", "{}", result.accessToken)) as {
-          code?: number;
-          data?: { id?: string | number; nickname?: string };
-        };
+      if (result.status === 803 && result.musicU) {
+        // 授权成功：用 cookie 调用户信息接口拿昵称
+        let nickname: string | null = null;
+        try {
+          const profileResponse = await fetch("https://music.163.com/api/nuser/account/get", {
+            headers: {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122",
+              Cookie: `MUSIC_U=${result.musicU}; __csrf_token=${result.csrf ?? ""}`,
+            },
+          });
+          const profile = (await profileResponse.json()) as {
+            profile?: { nickname?: string };
+          };
+          nickname = profile.profile?.nickname ?? null;
+        } catch {
+          // 昵称获取失败不影响绑定
+        }
 
-        const record = {
-          userId: String(profile.data?.id ?? ""),
-          accessToken: result.accessToken,
-          refreshToken: result.refreshToken,
-          expiresAt: result.expireTime ?? Date.now() + 7 * 24 * 3600 * 1000,
-          nickname: profile.data?.nickname,
-        };
+        const { writeNeteaseCookie } = await import("../../lib/server/netease-login.js");
+        await writeNeteaseCookie({
+          musicU: result.musicU,
+          csrf: result.csrf ?? "",
+          nickname: nickname ?? undefined,
+          boundAt: new Date().toISOString(),
+        });
 
-        await writeTokenRecord(record);
-        log.respond(200, { reason: "auth_bound", userId: record.userId });
-
-        return new Response(
-          JSON.stringify({ status: 803, userId: record.userId, nickname: record.nickname }),
-          { headers: { "Content-Type": "application/json" } },
-        );
+        log.respond(200, { reason: "auth_bound" });
+        return new Response(JSON.stringify({ status: 803, nickname }), {
+          headers: { "Content-Type": "application/json" },
+        });
       }
 
       log.respond(200, { reason: "auth_poll", status: result.status });
@@ -138,16 +121,17 @@ export const POST = async ({ request }: { request: Request }) => {
       headers: { "Content-Type": "application/json" },
     });
   } catch (error) {
+    const cause = error instanceof Error && error.cause ? ` | cause: ${String(error.cause)}` : "";
     log.error("netease_auth.error", error, {});
     log.respond(502, { reason: "auth_failed" });
     return new Response(
-      JSON.stringify({ error: error instanceof Error ? error.message : "授权流程失败" }),
+      JSON.stringify({ error: (error instanceof Error ? error.message : "授权流程失败") + cause }),
       { status: 502, headers: { "Content-Type": "application/json" } },
     );
   }
 };
 
-// DELETE：解绑账号
+// DELETE：解绑
 export const DELETE = async ({ request }: { request: Request }) => {
   const log = createServerRequestLog("api.netease-auth", request, {});
 
@@ -156,7 +140,8 @@ export const DELETE = async ({ request }: { request: Request }) => {
     return unauthorized();
   }
 
-  await writeTokenRecord({ userId: "", accessToken: "", refreshToken: "", expiresAt: 0 });
+  const { writeNeteaseCookie } = await import("../../lib/server/netease-login.js");
+  await writeNeteaseCookie(null);
 
   log.respond(200, { reason: "auth_unbound" });
   return new Response(JSON.stringify({ ok: true }), {
@@ -164,7 +149,7 @@ export const DELETE = async ({ request }: { request: Request }) => {
   });
 };
 
-// PATCH：解析官方播放直链（供歌曲列表播放时调用）
+// PATCH：获取 VIP 完整播放直链（用登录 cookie 调 weapi 取链，失败回退匿名试听）
 export const PATCH = async ({ request }: { request: Request }) => {
   const log = createServerRequestLog("api.netease-auth-play", request, {});
 
@@ -192,22 +177,44 @@ export const PATCH = async ({ request }: { request: Request }) => {
   }
 
   try {
-    const record = await readTokenRecord();
-    if (!record?.userId) {
+    const { readNeteaseCookie } = await import("../../lib/server/netease-login.js");
+    const record = await readNeteaseCookie();
+
+    if (!record?.musicU) {
       return new Response(JSON.stringify({ urls: {}, bound: false }), {
         headers: { "Content-Type": "application/json" },
       });
     }
 
-    // 开放平台使用加密歌曲 ID 体系，这里直接传原 ID 由平台处理；失败回退匿名试听
-    const urls = await getOfficialPlayUrls(record.userId, songIds.join(","));
-    log.respond(200, { reason: "official_urls", count: Object.keys(urls).length });
+    // 用登录 cookie 调歌曲播放地址接口（VIP 权益生效）
+    const idsParam = encodeURIComponent(JSON.stringify(songIds));
+    const response = await fetch(
+      `https://music.163.com/api/song/enhance/player/url?ids=${idsParam}&br=320000`,
+      {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122",
+          Referer: "https://music.163.com",
+          Cookie: `MUSIC_U=${record.musicU}; __csrf_token=${record.csrf ?? ""}`,
+        },
+      },
+    );
 
+    const data = (await response.json()) as {
+      data?: Array<{ id: number; url: string | null }>;
+    };
+
+    const urls: Record<string, string> = {};
+    for (const item of data.data ?? []) {
+      if (item.url) {
+        urls[item.id] = item.url.replace(/^http:/, "https:");
+      }
+    }
+
+    log.respond(200, { reason: "vip_urls", count: Object.keys(urls).length });
     return new Response(JSON.stringify({ urls, bound: true }), {
       headers: { "Content-Type": "application/json" },
     });
   } catch (error) {
-    // 官方链路失败不阻断播放：返回空 urls，前端回退匿名试听
     log.error("netease_auth.play_fallback", error, {});
     return new Response(JSON.stringify({ urls: {}, bound: true, fallback: true }), {
       headers: { "Content-Type": "application/json" },
