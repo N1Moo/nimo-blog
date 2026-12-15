@@ -232,15 +232,41 @@ const MusicReport: React.FC = () => {
         return;
       }
 
-      if (!song.playUrl) {
-        return;
-      }
+      // 全部走服务端流代理（绕过直链 IP 防盗链）。无权益歌代理返回 403，捕获后展示提示
+      const streamUrl = `/api/netease-auth?songId=${song.id}`;
 
-      audio.src = song.playUrl;
-      audio.play().then(() => setPlayingId(song.id)).catch(() => setPlayingId(null));
+      setPlayNotice(null);
+      setIsTrialPlaying(false);
+
+      // 先探测权益（流代理对无权益歌返回 403 JSON），再决定播放
+      fetch(streamUrl, { method: "HEAD" })
+        .then((probe) => {
+          if (probe.status === 403) {
+            return probe.json().then((j) => {
+              setPlayNotice(j.error || "该歌曲无播放权益");
+              setPlayingId(null);
+            });
+          }
+          setIsTrialPlaying(probe.headers.get("x-audio-trial") === "1");
+          audio.src = streamUrl;
+          return audio.play().then(() => setPlayingId(song.id)).catch(() => setPlayingId(null));
+        })
+        .catch(() => setPlayNotice("播放请求失败，请稍后重试"));
     },
     [playingId],
   );
+
+  const [playNotice, setPlayNotice] = useState<string | null>(null);
+  const [isTrialPlaying, setIsTrialPlaying] = useState(false);
+
+  // 音量控制（0-100）
+  const [volume, setVolume] = useState(70);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = volume / 100;
+    }
+  }, [volume]);
 
   const switchPlaylist = useCallback(
     (playlistId: number) => {
@@ -300,18 +326,18 @@ const MusicReport: React.FC = () => {
           <ol className="music-report-songs">
             {activePlaylist.songs.map((song, index) => {
               const isCurrent = playingId === song.id;
-              const playable = Boolean(song.playUrl);
+              // 所有歌都可点击尝试播放（走流代理，无权益时代理会报错并回退/提示）
+              const isTrial = isCurrent && isTrialPlaying;
 
               return (
                 <li
                   key={song.id}
-                  className={`music-report-song ${isCurrent ? "current" : ""} ${playable ? "playable" : ""}`}
+                  className={`music-report-song ${isCurrent ? "current" : ""} playable`}
                 >
                   <button
                     type="button"
                     className="music-report-song-play"
                     onClick={() => togglePlay(song)}
-                    disabled={!playable}
                     aria-label={isCurrent ? `暂停 ${song.name}` : `播放 ${song.name}`}
                   >
                     {isCurrent ? (
@@ -329,7 +355,10 @@ const MusicReport: React.FC = () => {
                   <span className="music-report-song-index">{String(index + 1).padStart(2, "0")}</span>
 
                   <div className="music-report-song-info">
-                    <p className="music-report-song-name">{song.name}</p>
+                    <p className="music-report-song-name">
+                      {song.name}
+                      {isTrial ? <span className="music-report-trial-badge">试听</span> : null}
+                    </p>
                     <p className="music-report-song-artist">
                       {song.artist}
                       {song.album ? ` · ${song.album}` : ""}
@@ -347,16 +376,37 @@ const MusicReport: React.FC = () => {
                   <span className="music-report-song-duration">
                     {isCurrent && totalTime > 0
                       ? `${formatDuration(currentTime * 1000)} / ${formatDuration(totalTime * 1000)}`
-                      : playable
-                        ? formatDuration(song.durationMs)
-                        : "不可播放"}
+                      : formatDuration(song.durationMs)}
                   </span>
                 </li>
               );
             })}
           </ol>
 
-          <p className="music-report-note">试听为 128kbps 试音品质 · VIP 歌曲不可在线播放</p>
+          <div className="music-report-volume">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="music-report-volume-icon" aria-hidden="true">
+              <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+            </svg>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={volume}
+              onChange={(event) => setVolume(Number(event.target.value))}
+              className="music-report-volume-slider"
+              aria-label="播放音量"
+            />
+            <span className="music-report-volume-value">{volume}%</span>
+          </div>
+
+          {playNotice ? (
+            <p className="music-report-play-notice">{playNotice}</p>
+          ) : null}
+
+          <p className="music-report-note">
+            无权益歌曲（版权/付费限制）播放时会自动提示 · 试听片段为 30-60 秒
+          </p>
         </div>
       ) : null}
     </div>

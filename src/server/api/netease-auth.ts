@@ -217,3 +217,98 @@ export const PATCH = async ({ request }: { request: Request }) => {
     });
   }
 };
+
+// GET /api/netease-auth?songId=xxx：服务端代理音频流（直链有 IP 防盗链，浏览器直接播会被 403）
+export const ALL = async ({ request }: { request: Request }) => {
+  const log = createServerRequestLog("api.netease-stream", request, {});
+  const url = new URL(request.url);
+  const songId = url.searchParams.get("songId");
+
+  if (!songId || !/^\d+$/.test(songId)) {
+    return new Response(JSON.stringify({ error: "缺少 songId" }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  try {
+    const { readNeteaseCookie } = await import("../../lib/server/netease-login.js");
+    const record = await readNeteaseCookie();
+
+    if (!record?.musicU) {
+      return new Response(JSON.stringify({ error: "账号未绑定" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const idsParam = encodeURIComponent(JSON.stringify([Number(songId)]));
+    const response = await fetch(
+      `https://music.163.com/api/song/enhance/player/url?ids=${idsParam}&br=320000`,
+      {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122",
+          Referer: "https://music.163.com",
+          Cookie: `MUSIC_U=${record.musicU}; __csrf_token=${record.csrf ?? ""}`,
+        },
+      },
+    );
+
+    const data = (await response.json()) as {
+      data?: Array<{ id: number; url: string | null; freeTrialInfo?: { start: number; end: number } | null }>;
+    };
+
+    const songInfo = data.data?.[0];
+    const playUrl = songInfo?.url?.replace(/^http:/, "https:");
+    if (!playUrl) {
+      return new Response(JSON.stringify({ error: "该歌曲无播放权益（版权或付费限制）" }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    const isTrial = Boolean(songInfo?.freeTrialInfo);
+
+    // 服务端转发音频流
+    const audioResponse = await fetch(playUrl, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/122",
+        Referer: "https://music.163.com",
+        Range: request.headers.get("range") ?? "",
+      },
+    });
+
+    if (!audioResponse.ok && audioResponse.status !== 206) {
+      return new Response(JSON.stringify({ error: "音频流获取失败" }), {
+        status: 502,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+
+    const headers = new Headers({
+      "Content-Type": audioResponse.headers.get("content-type") ?? "audio/mpeg",
+      "Cache-Control": "no-store",
+      "Accept-Ranges": audioResponse.headers.get("accept-ranges") ?? "bytes",
+    });
+    const contentLength = audioResponse.headers.get("content-length");
+    const contentRange = audioResponse.headers.get("content-range");
+    if (contentLength) headers.set("Content-Length", contentLength);
+    if (contentRange) headers.set("Content-Range", contentRange);
+
+    log.respond(audioResponse.status, { reason: "stream_proxy", songId, isTrial });
+
+    if (isTrial) {
+      headers.set("X-Audio-Trial", "1");
+    }
+
+    return new Response(audioResponse.body, {
+      status: audioResponse.status,
+      headers,
+    });
+  } catch (error) {
+    log.error("netease_stream.error", error, {});
+    return new Response(JSON.stringify({ error: "音频流代理失败" }), {
+      status: 502,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+};

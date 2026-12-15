@@ -37,6 +37,6 @@ export const FUNCTION_ROUTES = [
   {
     route: "netease-auth",
     handlerModule: "src/server/api/netease-auth",
-    methods: ["GET", "POST", "DELETE", "PATCH"],
+    methods: ["GET", "POST", "DELETE", "PATCH", "ALL"],
   },
 ];
