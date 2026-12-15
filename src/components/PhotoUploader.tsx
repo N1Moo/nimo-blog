@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import exifr from "exifr";
+import { QRCodeSVG } from "qrcode.react";
 
 type UploadResult = {
   uploaded: Array<{ key: string; publicUrl: string }>;
@@ -141,31 +142,42 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
       setQrCodeUrl(data.qrCodeUrl);
       setQrStatus("等待扫码");
 
-      // 轮询授权状态
+      // 轮询授权状态：首次 800 可能是网易云状态延迟，重试确认后才判过期
+      let pollCount = 0;
       const pollTimer = window.setInterval(async () => {
-        const pollResponse = await fetch("/api/netease-auth", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-admin-password": password },
-          body: JSON.stringify({ action: "poll", uniKey: data.uniKey }),
-        });
-        const pollData = await pollResponse.json();
+        pollCount += 1;
+        try {
+          const pollResponse = await fetch("/api/netease-auth", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "x-admin-password": password },
+            body: JSON.stringify({ action: "poll", uniKey: data.uniKey }),
+          });
+          const pollData = await pollResponse.json();
 
-        if (pollData.status === 803) {
-          window.clearInterval(pollTimer);
-          setQrCodeUrl(null);
-          setQrStatus(null);
-          setNeteaseBound(true);
-          setNeteaseNickname(pollData.nickname ?? null);
-          setLinking(false);
-        } else if (pollData.status === 802) {
-          setQrStatus("授权中...");
-        } else if (pollData.status === 800 || pollData.status === 804) {
-          window.clearInterval(pollTimer);
-          setQrCodeUrl(null);
-          setQrStatus("二维码已过期，请重试");
-          setLinking(false);
+          if (pollData.status === 803) {
+            window.clearInterval(pollTimer);
+            setQrCodeUrl(null);
+            setQrStatus(null);
+            setNeteaseBound(true);
+            setNeteaseNickname(pollData.nickname ?? null);
+            setLinking(false);
+          } else if (pollData.status === 802) {
+            setQrStatus("授权中...");
+          } else if (pollData.error) {
+            window.clearInterval(pollTimer);
+            setQrCodeUrl(null);
+            setQrStatus(pollData.error);
+            setLinking(false);
+          } else if ((pollData.status === 800 || pollData.status === 804) && pollCount >= 4) {
+            window.clearInterval(pollTimer);
+            setQrCodeUrl(null);
+            setQrStatus("二维码已过期，请重试");
+            setLinking(false);
+          }
+        } catch {
+          // 网络抖动跳过本轮，不清除二维码
         }
-      }, 2500);
+      }, 3000);
     } catch (linkError) {
       setQrStatus(linkError instanceof Error ? linkError.message : "绑定失败");
       setLinking(false);
@@ -390,7 +402,12 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
 
           {qrCodeUrl ? (
             <div className="mt-3 grid justify-items-center gap-2">
-              <img src={qrCodeUrl} alt="网易云音乐登录二维码" className="h-44 w-44 rounded-lg bg-white object-contain p-2" />
+              <div className="grid place-items-center rounded-lg bg-white p-3">
+            <QRCodeSVG value={qrCodeUrl ?? ""} size={168} level="M" />
+          </div>
+          <a href={qrCodeUrl ?? "#"} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-500 hover:underline">
+            手机上打开授权页
+          </a>
               <p className="text-xs text-neutral-500 dark:text-neutral-400">{qrStatus ?? "用网易云音乐 App 扫码授权"}</p>
             </div>
           ) : qrStatus ? (
