@@ -81,12 +81,25 @@ const ExifIcon: React.FC<{ icon: "aperture" | "shutter" | "focus" | "iso" }> = (
 const PhotoGallery: React.FC = () => {
   const [series, setSeries] = useState<SeriesGroup[]>([]);
   const [photos, setPhotos] = useState<PhotoRecord[]>([]);
-  const [activeSeries, setActiveSeries] = useState<string>("__all");
+  // 从 URL 查询参数初始化系列（足迹地图跳转 /albums?series=四川）
+  const [activeSeries, setActiveSeries] = useState<string>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get("series") ?? "__all";
+    } catch {
+      return "__all";
+    }
+  });
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
   const [loadedIds, setLoadedIds] = useState<Record<string, true>>({});
   const scrollLockStateRef = useRef<{ scrollX: number; scrollY: number } | null>(null);
+
+  // 浏览维度：series（系列）| time（按拍摄年月分组）
+  const [browseMode, setBrowseMode] = useState<"series" | "time">("series");
+  // 时间维度下的当前分组 key：__all | "2025" | "2025-12"
+  const [activeTimeGroup, setActiveTimeGroup] = useState<string>("__all");
 
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const filteredPhotos = useMemo(
@@ -112,13 +125,56 @@ const PhotoGallery: React.FC = () => {
 
   const isFeaturedView = activeSeries === "__featured";
 
-  const visiblePhotos = useMemo(
-    () =>
-      isFeaturedView
-        ? tagFilteredPhotos.filter((photo) => photo.meta?.featured === true)
-        : tagFilteredPhotos,
-    [tagFilteredPhotos, isFeaturedView],
-  );
+  // 时间维度：按拍摄日期生成年 → 月两级分组（格式 "2025" / "2025-12"）
+  const timeGroups = useMemo(() => {
+    const years = new Map<string, Set<string>>();
+    for (const photo of photos) {
+      const taken = photo.meta?.takenAt;
+      if (!taken) {
+        continue;
+      }
+      const date = new Date(taken);
+      if (Number.isNaN(date.getTime())) {
+        continue;
+      }
+      const year = String(date.getFullYear());
+      const month = `${year}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      if (!years.has(year)) {
+        years.set(year, new Set());
+      }
+      years.get(year)!.add(month);
+    }
+    return [...years.entries()]
+      .map(([year, months]) => ({ year, months: [...months].sort().reverse() }))
+      .sort((left, right) => Number(right.year) - Number(left.year));
+  }, [photos]);
+
+  const isTimeMode = browseMode === "time";
+
+  const timeFilteredPhotos = useMemo(() => {
+    if (!isTimeMode || activeTimeGroup === "__all") {
+      return tagFilteredPhotos;
+    }
+    return tagFilteredPhotos.filter((photo) => {
+      const taken = photo.meta?.takenAt;
+      if (!taken) {
+        return false;
+      }
+      const date = new Date(taken);
+      if (Number.isNaN(date.getTime())) {
+        return false;
+      }
+      const month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      return activeTimeGroup === month || activeTimeGroup === String(date.getFullYear());
+    });
+  }, [tagFilteredPhotos, isTimeMode, activeTimeGroup]);
+
+  const visiblePhotos = useMemo(() => {
+    const base = isFeaturedView
+      ? tagFilteredPhotos.filter((photo) => photo.meta?.featured === true)
+      : timeFilteredPhotos;
+    return base;
+  }, [isFeaturedView, tagFilteredPhotos, timeFilteredPhotos]);
 
   const selectedPhoto = selectedIndex !== null ? visiblePhotos[selectedIndex] : null;
 
@@ -143,6 +199,20 @@ const PhotoGallery: React.FC = () => {
 
         setSeries(data.series ?? []);
         setPhotos(data.photos ?? []);
+
+        // URL 传来的系列可能是省份前缀（足迹地图跳转），纠正为完整系列名
+        setActiveSeries((current) => {
+          if (current === "__all" || current === "__featured") {
+            return current;
+          }
+          const groups = (data.series ?? []) as SeriesGroup[];
+          const exact = groups.some((group) => group.series === current);
+          if (exact) {
+            return current;
+          }
+          const prefixMatch = groups.find((group) => group.series.startsWith(current));
+          return prefixMatch?.series ?? current;
+        });
       } catch (loadError) {
         if (!cancelled) {
           setError(loadError instanceof Error ? loadError.message : "照片列表加载失败");
@@ -232,14 +302,18 @@ const PhotoGallery: React.FC = () => {
     setSelectedIndex(null);
   };
 
-  // 顶栏标题逻辑：精选视图 → 精选作品；标签筛选 → #标签；否则系列名
+  // 顶栏标题逻辑：标签筛选 → #标签；精选 → 精选作品；时间分组 → 年/月；否则系列名
   const headingText = activeTag
     ? `#${activeTag}`
     : isFeaturedView
       ? "精选作品"
-      : activeSeries === "__all"
-        ? "全部作品"
-        : activeSeries;
+      : isTimeMode && activeTimeGroup !== "__all"
+        ? activeTimeGroup.includes("-")
+          ? `${activeTimeGroup.slice(0, 4)} 年 ${Number(activeTimeGroup.slice(5))} 月`
+          : `${activeTimeGroup} 年`
+        : activeSeries === "__all"
+          ? "全部作品"
+          : activeSeries;
 
   const sidebarButtonClass = (active: boolean) =>
     `group relative flex w-full items-center justify-between gap-4 pb-3 text-left transition-all duration-300 ${
@@ -307,6 +381,77 @@ const PhotoGallery: React.FC = () => {
             </button>
           ))}
         </nav>
+
+        {/* 浏览维度切换 + 时间分组 */}
+        {timeGroups.length > 0 ? (
+          <nav aria-label="按时间浏览" className="mt-10">
+            <p className="mb-3 text-[11px] uppercase tracking-[0.2em] text-neutral-300 dark:text-neutral-600">
+              拍摄时间
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setBrowseMode(isTimeMode ? "series" : "time");
+                setActiveTimeGroup("__all");
+              }}
+              className={`mb-2 rounded-full border px-3 py-1 text-xs transition-all duration-300 ${
+                isTimeMode
+                  ? "border-neutral-900 bg-neutral-900 text-white dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900"
+                  : "border-neutral-200 text-neutral-500 hover:-translate-y-0.5 hover:border-neutral-900 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-100 dark:hover:text-neutral-100"
+              }`}
+            >
+              按时间浏览
+            </button>
+            {isTimeMode ? (
+              <div className="mt-2 flex flex-col items-start gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTimeGroup("__all")}
+                  className={`text-xs transition-colors duration-300 ${
+                    activeTimeGroup === "__all"
+                      ? "font-semibold text-neutral-900 dark:text-neutral-50"
+                      : "text-neutral-400 hover:text-neutral-900 dark:text-neutral-500 dark:hover:text-neutral-50"
+                  }`}
+                >
+                  全部时间
+                </button>
+                {timeGroups.map(({ year, months }) => (
+                  <div key={year} className="w-full">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTimeGroup(year)}
+                      className={`text-xs transition-colors duration-300 ${
+                        activeTimeGroup === year
+                          ? "font-semibold text-neutral-900 dark:text-neutral-50"
+                          : "text-neutral-400 hover:text-neutral-900 dark:text-neutral-500 dark:hover:text-neutral-50"
+                      }`}
+                    >
+                      {year} 年
+                    </button>
+                    {activeTimeGroup === year || months.some((m) => m === activeTimeGroup) ? (
+                      <div className="ml-3 mt-1 flex flex-col items-start gap-1 border-l border-neutral-200 pl-3 dark:border-neutral-700">
+                        {months.map((month) => (
+                          <button
+                            key={month}
+                            type="button"
+                            onClick={() => setActiveTimeGroup(month)}
+                            className={`text-[11px] transition-colors duration-300 ${
+                              activeTimeGroup === month
+                                ? "font-semibold text-neutral-900 dark:text-neutral-50"
+                                : "text-neutral-400 hover:text-neutral-900 dark:text-neutral-500 dark:hover:text-neutral-50"
+                            }`}
+                          >
+                            {Number(month.slice(5))} 月
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </nav>
+        ) : null}
 
         {allTags.length > 0 ? (
           <nav aria-label="标签" className="mt-10">

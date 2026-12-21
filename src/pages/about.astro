@@ -47,6 +47,11 @@ export const CAREER_END = "2063-04-06";
         <WorldHeatmap
           client:visible
           visitedPlaces={VISITED_PLACES}
+          onPlaceClick={(place) => {
+            // 点击已去过的省份跳转相册：中国-四川 → series 前缀匹配「四川」
+            const series = place.startsWith("中国-") ? place.slice(3) : place;
+            window.location.assign(`/albums?series=${encodeURIComponent(series)}`);
+          }}
         />
       </div>
     </section>

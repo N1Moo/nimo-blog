@@ -50,6 +50,8 @@ declare global {
 
 interface WorldHeatmapProps {
   visitedPlaces: string[];
+  /** 点击已去过的地区时回调（参数为地区名，如「中国-四川」「马来西亚」） */
+  onPlaceClick?: (place: string) => void;
 }
 
 const EARTH_RADIUS = 2.0;
@@ -142,7 +144,7 @@ const loadGeoWasmModule = async () => {
   return window.__NEWECHOES_GEO_WASM_MODULE__;
 };
 
-const WorldHeatmap: React.FC<WorldHeatmapProps> = ({ visitedPlaces }) => {
+const WorldHeatmap: React.FC<WorldHeatmapProps> = ({ visitedPlaces, onPlaceClick }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [hoveredCountry, setHoveredCountry] = useState<string | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">(
@@ -863,6 +865,11 @@ const WorldHeatmap: React.FC<WorldHeatmapProps> = ({ visitedPlaces }) => {
             // 更新选中国家
             setHoveredCountry(result.countryName);
             sceneRef.current.lastClickedCountry = result.countryName;
+
+            // 点击已去过的地区时通知外部（如跳转相册对应系列）
+            if (onPlaceClick && visitedPlaces.includes(result.countryName)) {
+              onPlaceClick(result.countryName);
+            }
             // 不禁用自动旋转，保持地球始终旋转
           } else {
             // 如果没有找到国家/地区，清除选择
