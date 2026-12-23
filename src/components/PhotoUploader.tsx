@@ -81,13 +81,14 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
   const [linking, setLinking] = useState(false);
   const [tagDraft, setTagDraft] = useState("");
   const [tags, setTags] = useState<string[]>([]);
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<Array<{ file: File; series: string }>>([]);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [result, setResult] = useState<UploadResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   const addTag = useCallback(() => {
     const value = tagDraft.trim().replace(/[\\/:*?"<>|#%]/g, "");
@@ -193,20 +194,31 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
     setNeteaseNickname(null);
   }, [password]);
 
-  const addFiles = useCallback((incoming: FileList | null) => {
-    if (!incoming) {
-      return;
-    }
-
-    const accepted: File[] = [];
-    for (const file of Array.from(incoming)) {
-      if (PHOTO_PATTERN.test(file.name)) {
-        accepted.push(file);
+  const addFiles = useCallback(
+    (incoming: FileList | null, useRelativeSeries: boolean) => {
+      if (!incoming) {
+        return;
       }
-    }
 
-    setFiles((current) => [...current, ...accepted]);
-  }, []);
+      const accepted: Array<{ file: File; series: string }> = [];
+      for (const file of Array.from(incoming)) {
+        if (!PHOTO_PATTERN.test(file.name)) {
+          continue;
+        }
+
+        // 文件夹选择时 webkitRelativePath = "根文件夹/子文件夹/文件名"；
+        // 第一级子文件夹名作为系列名；单文件选择用当前输入的系列
+        const relative = (file as File & { webkitRelativePath?: string }).webkitRelativePath ?? "";
+        const segments = relative.split("/").filter(Boolean);
+        const folderSeries =
+          useRelativeSeries && segments.length >= 2 ? segments[segments.length - 2] : series.trim() || "未分组";
+        accepted.push({ file, series: folderSeries });
+      }
+
+      setFiles((current) => [...current, ...accepted]);
+    },
+    [series],
+  );
 
   const upload = useCallback(async () => {
     if (files.length === 0 || !password) {
@@ -222,73 +234,95 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
     try {
       // 1. 浏览器本地解析每张照片的 EXIF
       const fileMetas = await Promise.all(
-        files.map(async (file) => ({ file, meta: await extractExifLocal(file) })),
+        files.map(async (entry) => ({
+          file: entry.file,
+          series: entry.series,
+          meta: await extractExifLocal(entry.file),
+        })),
       );
 
-      // 2. 向服务端申请直传凭证（只传文件名和元数据，不传文件体）
-      const presignResponse = await fetch("/api/photos-upload", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-admin-password": password,
-        },
-        body: JSON.stringify({
-          series: series.trim() || "未分组",
-          tags,
-          files: fileMetas.map(({ file, meta }) => ({
-            fileName: file.name,
-            contentType: file.type || "application/octet-stream",
-            size: file.size,
-            meta,
-          })),
-        }),
-      });
-
-      const presignData = (await presignResponse.json().catch(() => null)) as
-        | (PresignResponse & { error?: string })
-        | null;
-
-      if (!presignResponse.ok || !presignData) {
-        throw new Error(presignData?.error || `申请上传凭证失败（${presignResponse.status}）`);
-      }
-
-      // 3. 逐张从浏览器直传 R2
+      // 2. 按系列分组，逐组申请凭证并直传 R2
       const uploaded: UploadResult["uploaded"] = [];
-      const failed: UploadResult["failed"] = [...presignData.failed];
+      const failed: UploadResult["failed"] = [];
       let done = 0;
 
-      for (const item of presignData.issued) {
-        const file = fileMetas.find(({ file }) => {
-          const safeName = file.name.replace(/[\\/:*?"<>|#%]/g, "").replace(/\s+/g, "-").trim();
-          return `${series.trim() || "未分组"}/${safeName}` === item.key;
-        })?.file;
+      const groups = new Map<string, typeof fileMetas>();
+      for (const entry of fileMetas) {
+        const key = entry.series || "未分组";
+        if (!groups.has(key)) {
+          groups.set(key, []);
+        }
+        groups.get(key)!.push(entry);
+      }
 
-        try {
-          if (!file) {
-            throw new Error("本地文件匹配失败");
+      for (const [groupSeries, entries] of groups) {
+        const presignResponse = await fetch("/api/photos-upload", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-admin-password": password,
+          },
+          body: JSON.stringify({
+            series: groupSeries,
+            tags,
+            files: entries.map(({ file, meta }) => ({
+              fileName: file.name,
+              contentType: file.type || "application/octet-stream",
+              size: file.size,
+              meta,
+            })),
+          }),
+        });
+
+        const presignData = (await presignResponse.json().catch(() => null)) as
+          | (PresignResponse & { error?: string })
+          | null;
+
+        if (!presignResponse.ok || !presignData) {
+          for (const { file } of entries) {
+            failed.push({ fileName: file.name, reason: presignData?.error || `凭证申请失败（${presignResponse.status}）` });
+            done += 1;
           }
-
-          const putResponse = await fetch(item.uploadUrl, {
-            method: "PUT",
-            headers: {
-              "Content-Type": file.type || "application/octet-stream",
-            },
-            body: file,
-          });
-
-          if (!putResponse.ok) {
-            throw new Error(`R2 返回 ${putResponse.status}`);
-          }
-
-          uploaded.push({ key: item.key, publicUrl: item.publicUrl });
-        } catch (uploadError) {
-          failed.push({
-            fileName: file?.name ?? item.key,
-            reason: uploadError instanceof Error ? uploadError.message : "直传失败",
-          });
-        } finally {
-          done += 1;
           setProgress({ done, total: fileMetas.length });
+          continue;
+        }
+
+        failed.push(...presignData.failed);
+        done += presignData.failed.length;
+
+        for (const item of presignData.issued) {
+          const entry = entries.find(({ file }) => {
+            const safeName = file.name.replace(/[\\/:*?"<>|#%]/g, "").replace(/\s+/g, "-").trim();
+            return `${groupSeries}/${safeName}` === item.key;
+          });
+
+          try {
+            if (!entry) {
+              throw new Error("本地文件匹配失败");
+            }
+
+            const putResponse = await fetch(item.uploadUrl, {
+              method: "PUT",
+              headers: {
+                "Content-Type": entry.file.type || "application/octet-stream",
+              },
+              body: entry.file,
+            });
+
+            if (!putResponse.ok) {
+              throw new Error(`R2 返回 ${putResponse.status}`);
+            }
+
+            uploaded.push({ key: item.key, publicUrl: item.publicUrl });
+          } catch (uploadError) {
+            failed.push({
+              fileName: entry?.file.name ?? item.key,
+              reason: uploadError instanceof Error ? uploadError.message : "直传失败",
+            });
+          } finally {
+            done += 1;
+            setProgress({ done, total: fileMetas.length });
+          }
         }
       }
 
@@ -300,9 +334,9 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
       setUploading(false);
       setProgress(null);
     }
-  }, [files, password, series, tags]);
+  }, [files, password, tags]);
 
-  const totalSizeMB = files.reduce((sum, file) => sum + file.size, 0) / 1024 / 1024;
+  const totalSizeMB = files.reduce((sum, entry) => sum + entry.file.size, 0) / 1024 / 1024;
 
   const inputClassName =
     "w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm text-neutral-900 outline-none transition focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100 dark:focus:border-neutral-300";
@@ -424,7 +458,7 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
           onDrop={(event) => {
             event.preventDefault();
             setDragging(false);
-            addFiles(event.dataTransfer.files);
+            addFiles(event.dataTransfer.files, false);
           }}
           onClick={() => fileInputRef.current?.click()}
           className={`cursor-pointer rounded-xl border-2 border-dashed p-10 text-center transition ${
@@ -446,25 +480,61 @@ const PhotoUploader: React.FC<{ password: string }> = ({ password }) => {
             accept="image/*"
             className="hidden"
             onChange={(event) => {
-              addFiles(event.target.files);
+              addFiles(event.target.files, false);
               event.target.value = "";
             }}
           />
         </div>
 
+        <button
+          type="button"
+          onClick={() => folderInputRef.current?.click()}
+          className="w-full cursor-pointer rounded-xl border border-neutral-300 px-4 py-3 text-sm text-neutral-600 transition hover:border-neutral-900 hover:text-neutral-900 dark:border-neutral-700 dark:text-neutral-400 dark:hover:border-neutral-100 dark:hover:text-neutral-100"
+        >
+          📁 选择整个文件夹批量上传
+          <span className="mt-0.5 block text-xs text-neutral-400 dark:text-neutral-500">
+            支持子文件夹：每个子文件夹自动成为一个系列（如 广州/、新疆/）
+          </span>
+        </button>
+        <input
+          ref={folderInputRef}
+          type="file"
+          multiple
+          // @ts-expect-error webkitdirectory 为非标准属性
+          webkitdirectory="true"
+          accept="image/*"
+          className="hidden"
+          onChange={(event) => {
+            addFiles(event.target.files, true);
+            event.target.value = "";
+          }}
+        />
+
         {files.length > 0 ? (
           <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
             <p className="text-sm text-neutral-700 dark:text-neutral-300">
               已选 {files.length} 张，共 {totalSizeMB.toFixed(1)}MB
+              {(() => {
+                const groups = new Map<string, number>();
+                for (const entry of files) {
+                  groups.set(entry.series, (groups.get(entry.series) ?? 0) + 1);
+                }
+                return ` · ${groups.size} 个系列：${[...groups.entries()].map(([name, count]) => `${name}(${count})`).join("、")}`;
+              })()}
             </p>
             <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto text-xs text-neutral-500 dark:text-neutral-400">
-              {files.map((file) => (
-                <li key={`${file.name}-${file.lastModified}`} className="flex justify-between gap-2">
-                  <span className="truncate">{file.name}</span>
+              {files.map((entry) => (
+                <li
+                  key={`${entry.file.name}-${entry.file.lastModified}-${entry.series}`}
+                  className="flex justify-between gap-2"
+                >
+                  <span className="truncate">
+                    <span className="text-neutral-400">[{entry.series}]</span> {entry.file.name}
+                  </span>
                   <button
                     type="button"
                     className="shrink-0 text-red-500 hover:underline"
-                    onClick={() => setFiles((current) => current.filter((item) => item !== file))}
+                    onClick={() => setFiles((current) => current.filter((item) => item !== entry))}
                   >
                     移除
                   </button>
