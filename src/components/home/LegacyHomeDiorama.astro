@@ -27,6 +27,93 @@ const autoPostsLabel = `${articles.length} 篇`;
   <div class="legacy-diorama-tooltip" data-diorama-tooltip aria-hidden="true"></div>
 </section>
 
+<!-- WebGL 不可用时的静态降级首页（默认隐藏） -->
+<section class="home-fallback" data-home-fallback aria-label="首页" hidden>
+  <div class="home-fallback__inner">
+    <p class="home-fallback__eyebrow">NIMO · BLOG</p>
+    <h1 class="home-fallback__title">你好，我是 NIMO</h1>
+    <p class="home-fallback__subtitle">full-stack engineer</p>
+    <nav class="home-fallback__links" aria-label="站点导航">
+      <a href="/albums">📷 相册</a>
+      <a href="/articles">📝 文章</a>
+      <a href="/about">🧭 关于我</a>
+      <a href="/books">📚 读书</a>
+      <a href="/movies">🎬 观影</a>
+    </nav>
+    <p class="home-fallback__note">
+      交互式 3D 首页需要浏览器开启硬件加速（WebGL）。
+      <a
+        href="https://browserhow.com/zh/how-to-enable-hardware-acceleration-in-chrome-edge-firefox/"
+        target="_blank"
+        rel="noopener noreferrer">如何开启 →</a
+      >
+    </p>
+  </div>
+</section>
+
+<style>
+  .home-fallback {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: #0d1829;
+    z-index: 1;
+  }
+  .home-fallback.is-visible {
+    display: flex;
+  }
+  .home-fallback__inner {
+    text-align: center;
+    padding: 2rem;
+  }
+  .home-fallback__eyebrow {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 12px;
+    letter-spacing: 0.3em;
+    color: #5f7a99;
+  }
+  .home-fallback__title {
+    margin: 1.2rem 0 0.4rem;
+    font-size: clamp(2rem, 6vw, 3.4rem);
+    font-weight: 600;
+    color: #f5f7fa;
+  }
+  .home-fallback__subtitle {
+    color: #8fa5b8;
+    font-size: 1rem;
+  }
+  .home-fallback__links {
+    margin-top: 2.2rem;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.9rem;
+  }
+  .home-fallback__links a {
+    padding: 0.6rem 1.3rem;
+    border: 1px solid #2c4258;
+    border-radius: 999px;
+    color: #d5e1ea;
+    text-decoration: none;
+    font-size: 0.95rem;
+    transition: border-color 0.25s ease, transform 0.25s ease;
+  }
+  .home-fallback__links a:hover {
+    border-color: #7aa2c4;
+    transform: translateY(-2px);
+  }
+  .home-fallback__note {
+    margin-top: 2.6rem;
+    font-size: 12px;
+    color: #55708a;
+  }
+  .home-fallback__note a {
+    color: #7aa2c4;
+  }
+</style>
+
 <script is:inline define:vars={{ autoPostsLabel }}>
   window.__HOME_POSTS_LABEL = autoPostsLabel;
   window.blogGoToRoute = (route) => {
@@ -35,6 +122,38 @@ const autoPostsLabel = `${articles.length} 篇`;
   };
 </script>
 
-<script is:inline type="module">
-  import "/vendor/lsy22-diorama/HomeDiorama.astro_astro_type_script_index_0_lang.Dor3iEe3.js?v=20260827-legacy";
+<script is:inline>
+  // WebGL 可用性探测：失败时展示静态降级首页，并阻断 3D 脚本加载
+  (function () {
+    var probe = function () {
+      try {
+        var canvas = document.createElement("canvas");
+        return Boolean(
+          canvas.getContext("webgl2") || canvas.getContext("webgl")
+        );
+      } catch (error) {
+        return false;
+      }
+    };
+
+    if (probe()) {
+      var moduleScript = document.createElement("script");
+      moduleScript.type = "module";
+      moduleScript.src =
+        "/vendor/lsy22-diorama/HomeDiorama.astro_astro_type_script_index_0_lang.Dor3iEe3.js?v=20260827-legacy";
+      document.body.appendChild(moduleScript);
+      return;
+    }
+
+    // WebGL 不可用：显示降级首页，隐藏 3D 画布与提示
+    var fallback = document.querySelector("[data-home-fallback]");
+    var shell = document.querySelector("[data-home-shell]");
+    if (fallback) {
+      fallback.hidden = false;
+      fallback.classList.add("is-visible");
+    }
+    if (shell) {
+      shell.style.display = "none";
+    }
+  })();
 </script>
