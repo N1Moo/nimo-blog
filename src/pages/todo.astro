@@ -1,16 +1,16 @@
 ---
 import Layout from "@/components/layout/Layout.astro";
-import FocusFlowWeb from "@/components/focus-flow/FocusFlowWeb";
+import WishListApp from "@/components/wishlist/WishListApp";
 
 export const prerender = true;
 ---
 
 <Layout
-  title="待办"
-  description="离线优先的待办与番茄钟工作台"
+  title="2027 愿望清单"
+  description="必做的事与随缘的事"
   pageType="page"
   contentLayout="custom"
   hideFooter={true}
 >
-  <FocusFlowWeb client:load />
+  <WishListApp client:load />
 </Layout>
