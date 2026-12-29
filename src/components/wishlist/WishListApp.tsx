@@ -79,6 +79,8 @@ const WishListApp: React.FC = () => {
   const [hydrated, setHydrated] = useState(false);
   const [draft, setDraft] = useState("");
   const [draftBucket, setDraftBucket] = useState<Bucket>("must");
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteDraft, setNoteDraft] = useState("");
   const [filter, setFilter] = useState<"all" | Bucket>("all");
 
   useEffect(() => {
@@ -98,11 +100,12 @@ const WishListApp: React.FC = () => {
       return;
     }
     setWishes((current) => [
-      { id: makeId(), title, note: "", bucket: draftBucket, done: false, createdAt: Date.now(), doneAt: null },
+      { id: makeId(), title, note: noteDraft.trim(), bucket: draftBucket, done: false, createdAt: Date.now(), doneAt: null },
       ...current,
     ]);
     setDraft("");
-  }, [draft, draftBucket]);
+    setNoteDraft("");
+  }, [draft, noteDraft, draftBucket]);
 
   const toggleDone = useCallback((id: string) => {
     setWishes((current) =>
@@ -247,6 +250,12 @@ const WishListApp: React.FC = () => {
             添加
           </button>
         </div>
+        <input
+          value={noteDraft}
+          onChange={(event) => setNoteDraft(event.target.value)}
+          placeholder="备注（可选）：补充一句给自己盯梢的话"
+          className="wl-compose-note"
+        />
       </form>
 
       {/* 筛选 */}

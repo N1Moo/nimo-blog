@@ -172,6 +172,24 @@
   cursor: not-allowed;
 }
 
+.wl-compose-note {
+  margin-top: 0.55rem;
+  width: 100%;
+  padding: 0.5rem 0.9rem;
+  border-radius: 10px;
+  border: 1px dashed rgba(127, 140, 160, 0.35);
+  background: transparent;
+  color: inherit;
+  font-size: 0.82rem;
+  outline: none;
+  transition: border-color 0.2s ease;
+}
+
+.wl-compose-note:focus {
+  border-color: var(--site-ink, #101010);
+  border-style: solid;
+}
+
 /* 筛选 */
 .wl-filters {
   margin-top: 1.3rem;
