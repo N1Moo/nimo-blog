@@ -158,6 +158,11 @@
   transition: opacity 0.2s ease;
 }
 
+[data-theme="dark"] .wl-compose-add {
+  background: #f5f7fa;
+  color: #101828;
+}
+
 .wl-compose-add:hover:not(:disabled) {
   opacity: 0.85;
 }
