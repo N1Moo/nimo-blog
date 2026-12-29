@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import "./wishlist.css";
 
 type Bucket = "must" | "maybe";
 
