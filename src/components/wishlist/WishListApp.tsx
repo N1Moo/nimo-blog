@@ -14,7 +14,7 @@ interface Wish {
 
 const STORAGE_KEY = "nimo-wishlist-2027-v1";
 
-// 2027 愿望清单草稿——可在页面上直接编辑/删除，也可改这段代码
+// 2027 计划单草稿——可在页面上直接编辑/删除，也可改这段代码
 const DEFAULT_WISHES: Array<Omit<Wish, "id" | "done" | "createdAt" | "doneAt">> = [
   // 必做
   { title: "搞定一次完整的技术面试复盘", note: "把简历和八股再打磨一轮", bucket: "must" },
@@ -183,7 +183,7 @@ const WishListApp: React.FC = () => {
       {/* 年份进度横幅 */}
       <header className="wl-hero">
         <p className="wl-hero-year">{YEAR}</p>
-        <h1 className="wl-hero-title">愿望清单</h1>
+        <h1 className="wl-hero-title">计划单</h1>
         <div className="wl-progress">
           <div className="wl-progress-track">
             <div
