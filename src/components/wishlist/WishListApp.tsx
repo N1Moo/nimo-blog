@@ -80,7 +80,6 @@ const WishListApp: React.FC = () => {
   const [draft, setDraft] = useState("");
   const [draftBucket, setDraftBucket] = useState<Bucket>("must");
   const [noteDraft, setNoteDraft] = useState("");
-  const [noteDraft, setNoteDraft] = useState("");
   const [filter, setFilter] = useState<"all" | Bucket>("all");
 
   useEffect(() => {
